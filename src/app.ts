@@ -1,54 +1,47 @@
-
-import "dotenv/config";
-
-import express from "express";
 import cors from "cors";
+import express, { type Express } from "express";
 import helmet from "helmet";
 
-const app = express();
+import { config } from "./config/index.js";
+import { API_PREFIX, REQUEST_BODY_LIMIT } from "./constants/app.js";
+import { getRoot } from "./controllers/system.controller.js";
+import { errorHandler } from "./middleware/error-handler.middleware.js";
+import { notFoundHandler } from "./middleware/not-found.middleware.js";
+import { requestLogger } from "./middleware/request-logger.middleware.js";
+import type { AppConfig } from "./interfaces/app-config.interface.js";
+import { createApiRouter } from "./routes/index.js";
 
-// Security Headers
-app.use(helmet());
+/**
+ * Builds the Express application without starting a server,
+ * so it can also be used by tests (which may pass a custom config).
+ *
+ * Middleware order matters: requests flow top to bottom.
+ */
+export function createApp(appConfig: AppConfig = config): Express {
+  const app = express();
 
-// Allowed Frontend Origins
-const allowedOrigins = (
-  process.env.CORS_ORIGIN ?? "http://localhost:5173"
-)
-  .split(",")
-  .map((origin) => origin.trim());
+  // 1. Security and cross-cutting middleware
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: [...appConfig.cors.origins],
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+      allowedHeaders: ["Content-Type", "Authorization"],
+    }),
+  );
+  app.use(requestLogger);
 
-// CORS Configuration
-app.use(
-  cors({
-    origin: allowedOrigins,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allowedHeaders: ["Content-Type", "Authorization"]
-  })
-);
+  // 2. Body parsing
+  app.use(express.json({ limit: REQUEST_BODY_LIMIT }));
+  app.use(express.urlencoded({ extended: true, limit: REQUEST_BODY_LIMIT }));
 
-// Request Body Parsing
-app.use(express.json({ limit: "1mb" }));
+  // 3. Routes
+  app.get("/", getRoot);
+  app.use(API_PREFIX, createApiRouter(appConfig));
 
-app.use(express.urlencoded({ extended: true }));
+  // 4. Fallbacks: these must be registered last
+  app.use(notFoundHandler);
+  app.use(errorHandler);
 
-// Root Endpoint
-app.get("/", (_req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "AI Healthcare Voice Agent API is running",
-    version: "1.0.0"
-  });
-});
-
-// Health Check Endpoint
-app.get("/api/v1/health", (_req, res) => {
-  res.status(200).json({
-    success: true,
-    service: "AI Healthcare Voice Agent",
-    status: "healthy",
-    environment: process.env.NODE_ENV ?? "development",
-    timestamp: new Date().toISOString()
-  });
-});
-
-export { app };
+  return app;
+}

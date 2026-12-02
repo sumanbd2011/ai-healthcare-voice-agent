@@ -1,0 +1,10 @@
+{
+  // Type-checks tests together with the source code, without emitting anything.
+  // The root tsconfig.json (used by `npm run build`) only covers src/, so tests never end up in dist/.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "noEmit": true
+  },
+  "include": ["../src/**/*.ts", "./**/*.ts"]
+}

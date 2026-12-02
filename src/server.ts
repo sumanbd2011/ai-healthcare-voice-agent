@@ -1,32 +1,59 @@
+import { createApp } from "./app.js";
+import { config, getLoggableConfig } from "./config/index.js";
+import { API_PREFIX, SHUTDOWN_TIMEOUT_MS } from "./constants/app.js";
+import { logger } from "./utils/logger.js";
 
-import { app } from "./app.js";
+const { host, port } = config.server;
+const app = createApp();
 
-const port = Number(process.env.PORT ?? 3000);
+const server = app.listen(port, host, (error?: Error) => {
+  // Express 5 passes listen errors (e.g. EADDRINUSE) to this callback.
+  if (error) {
+    logger.error("Failed to start HTTP server", { error });
+    process.exit(1);
+  }
 
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error("Invalid PORT configuration");
-}
-
-const server = app.listen(port, "0.0.0.0", () => {
-  console.log("---------------------------------------");
-  console.log("AI Healthcare Voice Agent");
-  console.log("---------------------------------------");
-  console.log(`Environment : ${process.env.NODE_ENV}`);
-  console.log(`Port        : ${port}`);
-  console.log(`API URL     : http://localhost:${port}`);
-  console.log(`Health URL  : http://localhost:${port}/api/v1/health`);
-  console.log("---------------------------------------");
+  logger.info(`${config.appName} started`, getLoggableConfig());
+  logger.info(`API URL     : http://localhost:${port}${API_PREFIX}`);
+  logger.info(`Health URL  : http://localhost:${port}${API_PREFIX}/health`);
 });
 
-// Graceful Shutdown
-const shutdown = (signal: string) => {
-  console.log(`${signal} received. Shutting down...`);
+let isShuttingDown = false;
 
-  server.close(() => {
-    console.log("HTTP server closed.");
-    process.exit(0);
+function shutdown(signal: string, exitCode = 0): void {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+
+  logger.info(`${signal} received. Shutting down gracefully...`);
+
+  // Don't let open keep-alive connections hold the process open forever.
+  const forceExitTimer = setTimeout(() => {
+    logger.error("Graceful shutdown timed out. Forcing exit.");
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS);
+  forceExitTimer.unref();
+
+  server.close((error) => {
+    if (error) {
+      logger.error("Error while closing HTTP server", { error });
+      process.exit(1);
+    }
+    logger.info("HTTP server closed.");
+    process.exit(exitCode);
   });
-};
+  server.closeIdleConnections();
+}
 
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+// Last-resort safety nets: log, then exit, because the process may be in an unknown state.
+process.on("unhandledRejection", (reason) => {
+  logger.error("Unhandled promise rejection", { reason });
+  shutdown("unhandledRejection", 1);
+});
+
+process.on("uncaughtException", (error) => {
+  logger.error("Uncaught exception", { error });
+  shutdown("uncaughtException", 1);
+});

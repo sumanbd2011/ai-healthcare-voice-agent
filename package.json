@@ -7,7 +7,10 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tests/tsconfig.json",
+    "examples": "tsx src/examples/typescript-fundamentals/index.ts",
+    "examples:async": "tsx src/examples/async/index.ts",
+    "test": "tsx --test \"tests/**/*.test.ts\""
   },
   "keywords": [],
   "author": "",
