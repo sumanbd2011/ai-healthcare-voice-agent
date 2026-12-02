@@ -1,4 +1,4 @@
-import type { Request } from "express";
+import type { IncomingHttpHeaders } from "node:http";
 
 /** Roles in the healthcare domain. One user may hold several. */
 export const ROLES = ["patient", "doctor", "admin"] as const;
@@ -26,5 +26,20 @@ export interface AuthenticatedUser {
  */
 export interface AuthProvider {
   readonly name: string;
-  authenticate(req: Request): Promise<AuthenticatedUser | null>;
+  authenticate(request: AuthRequest): Promise<AuthenticatedUser | null>;
+}
+
+/**
+ * What a provider may look at: only the request headers. Both an Express `Request`
+ * and the raw `IncomingMessage` of a WebSocket upgrade satisfy this, so HTTP routes
+ * and WebSocket connections authenticate through exactly the same providers.
+ */
+export interface AuthRequest {
+  readonly headers: IncomingHttpHeaders;
+}
+
+/** Case-insensitive header lookup (Node lowercases header names). */
+export function readHeader(request: AuthRequest, name: string): string | undefined {
+  const value = request.headers[name.toLowerCase()];
+  return Array.isArray(value) ? value[0] : value;
 }

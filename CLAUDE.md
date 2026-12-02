@@ -5,14 +5,14 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 
 ## Stack
 - Windows 11, Node.js (v26), TypeScript `strict` (+ `noUncheckedIndexedAccess`, `verbatimModuleSyntax`), ES Modules (`.js` import specifiers)
-- Express 5, Zod 4, Helmet, CORS, swagger-ui-express, dotenv
+- Express 5, Zod 4, Helmet, CORS, swagger-ui-express, dotenv, `ws` (plain WebSocket, chosen because Twilio Media Streams is plain WebSocket)
 - Tests: `node:test` + `node:assert/strict`, run through `tsx`
 - **Not integrated yet** (do not add unless the step asks): SQL Server, OpenAI, Deepgram, ElevenLabs, Twilio
 
 ## Folder structure
 | Path | Purpose |
 |---|---|
-| `src/server.ts` | Entry point: builds deps, seeds dev data, listens, graceful shutdown |
+| `src/server.ts` | Entry point: builds deps, seeds dev data, listens, attaches WebSocket server, graceful shutdown |
 | `src/app.ts` | `createApp(config, deps)`: middleware order + routes, no `listen` |
 | `src/dependencies.ts` | Composition root: creates every store/provider (`createDependencies(config, overrides)`) |
 | `src/config/` | Env loading + validation (`EnvReader`, `loadConfig`, production checks) |
@@ -26,9 +26,10 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 | `src/utils/` | API response helpers, `AppError`, logger + redaction, async/timing, pagination, common Zod schemas |
 | `src/modules/doctors/` | Doctors REST resource (entity, schemas/DTOs, mapper, repository, service, controller, routes, seed) |
 | `src/modules/webhooks/` | Generic signed-webhook pipeline (providers, HMAC verifier, handlers, service) |
+| `src/modules/realtime/` | WebSocket server at `/ws/v1/realtime`: upgrade checks, ConnectionManager, message router + handlers, heartbeat, backpressure, audio stream tracker |
 | `src/modules/docs/` | OpenAPI 3.1 generated from Zod + Swagger UI (dev only) |
 | `src/modules/diagnostics/` | Async/event-loop demo endpoints (dev only) |
-| `src/examples/` | Runnable lessons (TypeScript fundamentals, async) |
+| `src/examples/` | Runnable lessons (TypeScript fundamentals, async, realtime ws client) |
 | `tests/` | `api/`, `services/`, `utils/` tests + `helpers/`; own `tests/tsconfig.json` (not emitted) |
 | `docs/` | One beginner-friendly guide per step: `week-XX-day-YY.md` |
 
@@ -45,9 +46,12 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 - **Wiring**: stateful things live in `AppDependencies`; swap implementations there only. Tests call `createApp(loadConfig({...}), createDependencies(config, overrides))` on port 0.
 - **Dev-only routes**: `/api/v1/docs` and `/api/v1/diagnostics` are mounted only when `!isProduction`.
 - **Middleware order** (`app.ts`): requestContext → helmet → cors → requestLogger → docs (dev) → rate limiter (skips `/health`) → **webhooks (raw body, before `express.json`)** → body parsers → routes → 404 → error handler.
+- **Auth providers** receive only headers (`AuthRequest`), so HTTP routes and WebSocket upgrades share them.
 - **Auth**: `AUTH_MODE` = `mock` (dev default; `X-Dev-User-Id` / `X-Dev-User-Roles` headers) or `disabled` (prod default; always 401). Roles: patient, doctor, admin. `authorize(...roles)` on routes; ownership rules in services.
   Production guards: config rejects `AUTH_MODE=mock`, non-https CORS origins and the dev webhook secret; `MockAuthProvider` throws in production.
 - **Webhooks**: verify signature → parse/validate → idempotency claim (`provider:eventId`) → handler. Duplicate → 200 `duplicate`; in progress → 409; handler failure releases the key (500). No secret in production → provider not registered (404).
+- **WebSocket** (`createRealtimeServer(config, deps)`, noServer mode): path/shutdown/Origin (CORS list; absent Origin allowed)/capacity/auth checked at upgrade → HTTP error, never accept-then-close.
+  JSON `{ type, id?, payload }`; add message types via `MessageRouter.on(schema, handler)` only. Errors use REST error codes; 5 violations → 1008; flood → 1008; >maxPayload → 1009; handler crash → 1011; slow client → droppable skipped / 1013; shutdown → 1001. Never log payloads or audio.
 - No enums or constructor parameter properties; use `as const` arrays/objects. Use `import type` for types.
 
 ## npm scripts
@@ -57,9 +61,10 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 | `npm run build` | `tsc` → `dist/` |
 | `npm start` | `node dist/server.js` |
 | `npm run typecheck` | `tsc --noEmit` for `src` and `tests` |
-| `npm test` | `tsx --test "tests/**/*.test.ts"` |
+| `npm test` | `tsx --test --test-concurrency=2 "tests/**/*.test.ts"` (limited parallelism keeps the Day 3 timer tests reliable) |
 | `npm run examples` | TypeScript fundamentals lessons |
 | `npm run examples:async` | Async/event-loop lessons (`-- <name>` for one) |
+| `npm run examples:ws` | Streams 50 simulated 20 ms audio frames to a running dev server (`-- <ws url>` to override) |
 
 ## Rules
 - Analyze existing code before changing it; preserve existing behavior and tests.
@@ -73,8 +78,9 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 
 ## Known future work
 - Rate limiting behind ngrok/cloud proxies: set `TRUST_PROXY_HOPS` correctly so `req.ip` is the real client.
-- Twilio: `application/x-www-form-urlencoded` bodies; `X-Twilio-Signature` validation (HMAC-SHA1 over the exact **public URL** + sorted params, Auth Token) via a new `WebhookSignatureVerifier` + `TwilioWebhookProvider`.
-- Replace in-memory stores (doctor repository, idempotency, rate limit) with SQL Server / Redis behind the existing interfaces.
+- Twilio Media Streams: `/ws/v1/twilio/media` path, `X-Twilio-Signature` on the upgrade, `event`-based message adapter (connected/start/media/mark/stop).
+- Twilio webhooks: `application/x-www-form-urlencoded` bodies; `X-Twilio-Signature` validation (HMAC-SHA1 over the exact **public URL** + sorted params, Auth Token) via a new `WebhookSignatureVerifier` + `TwilioWebhookProvider`.
+- Replace in-memory stores (doctor repository, idempotency, rate limit; WebSocket broadcasts via Redis pub/sub) with SQL Server / Redis behind the existing interfaces.
 - Real JWT `AuthProvider` to replace the mock.
 
 ## Progress log
@@ -82,4 +88,5 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 - **Week 1 Day 2**: Clean architecture foundation: validated config, `AppError` + error middleware, standard API responses, health/info APIs, logger.
 - **Week 1 Day 3**: Async lab: event loop, sequential vs parallel, concurrency limiter, timeouts/cancellation, voice pipeline simulation, dev diagnostics, 66 tests.
 - **Week 1 Day 4**: REST + webhooks: Doctors CRUD with Zod/DTOs/pagination, RBAC with mock auth, rate limiting, request IDs, signed idempotent webhooks, OpenAPI docs; 135 tests passing.
-- **Next: Week 1 Day 5**: WebSocket.
+- **Week 1 Day 5**: WebSocket foundation (`ws`): secure upgrade, typed protocol + router, heartbeat, backpressure, limits, close codes, simulated audio stream, example client; 167 tests passing.
+- **Next: Week 1 Day 6**: mini project.

@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit && tsc -p tests/tsconfig.json",
     "examples": "tsx src/examples/typescript-fundamentals/index.ts",
     "examples:async": "tsx src/examples/async/index.ts",
-    "test": "tsx --test \"tests/**/*.test.ts\""
+    "test": "tsx --test --test-concurrency=2 \"tests/**/*.test.ts\"",
+    "examples:ws": "tsx src/examples/realtime/ws-client.example.ts"
   },
   "keywords": [],
   "author": "",
@@ -21,6 +22,7 @@
     "express": "^5.3.0",
     "helmet": "^8.3.0",
     "swagger-ui-express": "^5.0.1",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -28,6 +30,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
     "@types/swagger-ui-express": "^4.1.8",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

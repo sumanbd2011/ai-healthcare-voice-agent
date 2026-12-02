@@ -25,6 +25,19 @@ export interface WebhookConfig {
   readonly signingSecret: string | null;
 }
 
+export interface RealtimeConfig {
+  /** Simultaneous WebSocket connections per server instance. Further upgrades get 503. */
+  readonly maxConnections: number;
+  /** Largest accepted WebSocket message; bigger ones close the connection with 1009. */
+  readonly maxMessageBytes: number;
+  /** Per-connection message rate limit: `maxMessages` per `windowMs`. */
+  readonly rateLimit: { readonly maxMessages: number; readonly windowMs: number };
+  /** Ping interval; a connection that misses one full interval is terminated. */
+  readonly heartbeatIntervalMs: number;
+  /** Backpressure threshold for unsent bytes queued on one socket. */
+  readonly maxBufferedBytes: number;
+}
+
 /** Fully validated application configuration. Built once at startup and frozen. */
 export interface AppConfig {
   readonly appName: string;
@@ -37,4 +50,5 @@ export interface AppConfig {
   readonly auth: AuthConfig;
   readonly rateLimit: RateLimitConfig;
   readonly webhooks: WebhookConfig;
+  readonly realtime: RealtimeConfig;
 }

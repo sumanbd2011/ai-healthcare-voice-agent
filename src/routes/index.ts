@@ -7,6 +7,7 @@ import { createAuthenticate } from "../middleware/auth.middleware.js";
 import { diagnosticsRouter } from "../modules/diagnostics/diagnostics.routes.js";
 import { createDoctorRouter } from "../modules/doctors/doctor.routes.js";
 import { DoctorService } from "../modules/doctors/doctor.service.js";
+import { createRealtimeDiagnosticsRouter } from "../modules/realtime/realtime.diagnostics.routes.js";
 import { systemRouter } from "./system.routes.js";
 
 /**
@@ -27,6 +28,7 @@ export function createApiRouter(
 
   // Error and async-processing demos. Never exposed in production.
   if (!appConfig.isProduction) {
+    apiRouter.use("/diagnostics/realtime", createRealtimeDiagnosticsRouter(deps.connectionManager, appConfig));
     apiRouter.use("/diagnostics", diagnosticsRouter);
   }
 

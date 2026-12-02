@@ -1,8 +1,9 @@
 import { createApp } from "./app.js";
 import { config, getLoggableConfig } from "./config/index.js";
-import { API_PREFIX, DOCS_PATH, SHUTDOWN_TIMEOUT_MS } from "./constants/app.js";
+import { API_PREFIX, DOCS_PATH, REALTIME_PATH, SHUTDOWN_TIMEOUT_MS } from "./constants/app.js";
 import { createDependencies } from "./dependencies.js";
 import { seedDoctors } from "./modules/doctors/doctor.seed.js";
+import { createRealtimeServer } from "./modules/realtime/realtime.server.js";
 import { logger } from "./utils/logger.js";
 
 const { host, port } = config.server;
@@ -26,6 +27,7 @@ const server = app.listen(port, host, (error?: Error) => {
   logger.info(`${config.appName} started`, getLoggableConfig());
   logger.info(`API URL     : http://localhost:${port}${API_PREFIX}`);
   logger.info(`Health URL  : http://localhost:${port}${API_PREFIX}/health`);
+  logger.info(`WebSocket   : ws://localhost:${port}${REALTIME_PATH}`);
   if (!config.isProduction) {
     logger.info(`API docs    : http://localhost:${port}${DOCS_PATH}`);
   }
@@ -34,6 +36,10 @@ const server = app.listen(port, host, (error?: Error) => {
     logger.warn("MOCK AUTHENTICATION ENABLED: identity comes from X-Dev-User-* headers. Development only.");
   }
 });
+
+// WebSockets share the HTTP server's port: they arrive as HTTP "upgrade" requests.
+const realtime = createRealtimeServer(config, deps);
+realtime.attach(server);
 
 let isShuttingDown = false;
 
@@ -50,15 +56,22 @@ function shutdown(signal: string, exitCode = 0): void {
   }, SHUTDOWN_TIMEOUT_MS);
   forceExitTimer.unref();
 
-  server.close((error) => {
-    if (error) {
-      logger.error("Error while closing HTTP server", { error });
-      process.exit(1);
-    }
-    logger.info("HTTP server closed.");
-    process.exit(exitCode);
-  });
-  server.closeIdleConnections();
+  // WebSockets first (close code 1001), so clients learn the server is going away
+  // instead of seeing a dropped connection. Then stop the HTTP server.
+  void realtime
+    .close()
+    .catch((error: unknown) => logger.error("Error while closing WebSocket server", { error }))
+    .finally(() => {
+      server.close((error) => {
+        if (error) {
+          logger.error("Error while closing HTTP server", { error });
+          process.exit(1);
+        }
+        logger.info("HTTP server closed.");
+        process.exit(exitCode);
+      });
+      server.closeIdleConnections();
+    });
 }
 
 process.on("SIGINT", () => shutdown("SIGINT"));

@@ -58,6 +58,20 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
         // Development convenience only. Production without a secret = provider disabled.
         (isProduction ? null : DEV_WEBHOOK_SIGNING_SECRET),
     }),
+    realtime: Object.freeze({
+      maxConnections: env.integer("REALTIME_MAX_CONNECTIONS", { defaultValue: 100, min: 1, max: 10_000 }),
+      maxMessageBytes: env.integer("REALTIME_MAX_MESSAGE_BYTES", { defaultValue: 64 * 1024, min: 1024, max: 1024 * 1024 }),
+      rateLimit: Object.freeze({
+        maxMessages: env.integer("REALTIME_RATE_LIMIT_MAX_MESSAGES", { defaultValue: 100, min: 1, max: 10_000 }),
+        windowMs: env.integer("REALTIME_RATE_LIMIT_WINDOW_MS", { defaultValue: 1_000, min: 100, max: 60_000 }),
+      }),
+      heartbeatIntervalMs: env.integer("REALTIME_HEARTBEAT_INTERVAL_MS", { defaultValue: 30_000, min: 100, max: 600_000 }),
+      maxBufferedBytes: env.integer("REALTIME_MAX_BUFFERED_BYTES", {
+        defaultValue: 1024 * 1024,
+        min: 16 * 1024,
+        max: 64 * 1024 * 1024,
+      }),
+    }),
   };
 
   if (isProduction) {
@@ -101,6 +115,12 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
     rateLimit: `${appConfig.rateLimit.maxRequests} requests / ${appConfig.rateLimit.windowMs} ms`,
     // Report only whether a secret exists, never the secret itself.
     webhookSigning: appConfig.webhooks.signingSecret === null ? "disabled" : "configured",
+    realtime: {
+      maxConnections: appConfig.realtime.maxConnections,
+      maxMessageBytes: appConfig.realtime.maxMessageBytes,
+      rateLimit: `${appConfig.realtime.rateLimit.maxMessages} messages / ${appConfig.realtime.rateLimit.windowMs} ms`,
+      heartbeatIntervalMs: appConfig.realtime.heartbeatIntervalMs,
+    },
   };
 }
 

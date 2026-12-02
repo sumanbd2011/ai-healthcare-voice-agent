@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { API_PREFIX, AUTH_MODES } from "../../constants/app.js";
+import { API_PREFIX, AUTH_MODES, REALTIME_PATH } from "../../constants/app.js";
 import { ERROR_CODES } from "../../constants/error-codes.js";
 import type { AppConfig } from "../../interfaces/app-config.interface.js";
 import { ROLES } from "../../interfaces/auth.interface.js";
@@ -186,6 +186,13 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         `Authentication is a development-only mock (AUTH_MODE: ${AUTH_MODES.join(" | ")}; current: \`${appConfig.auth.mode}\`).`,
         `Send \`${DEV_USER_ID_HEADER}\` and \`${DEV_USER_ROLES_HEADER}\` (comma-separated: ${ROLES.join(", ")}).`,
         "A JWT bearer scheme will replace these headers later.",
+        "",
+        `**WebSocket** (OpenAPI cannot model it): \`ws://<host>${REALTIME_PATH}\`.`,
+        "Send the same auth headers on the upgrade request; a browser Origin must be an allowed CORS origin.",
+        "Messages are JSON `{ type, id?, payload }`.",
+        "Client → server: `ping`, `echo`, `subscribe`, `unsubscribe`, `audio.simulated`.",
+        "Server → client: `welcome`, `pong`, `echo`, `subscribed`, `unsubscribed`, `channel.message`, `audio.ack`, `error`.",
+        "Live connections (dev only): `GET /api/v1/diagnostics/realtime`. Full protocol: docs/week-01-day-05.md.",
       ].join("\n"),
     },
     servers: [{ url: API_PREFIX }],

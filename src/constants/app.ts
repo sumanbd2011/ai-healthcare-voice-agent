@@ -32,5 +32,8 @@ export type AuthMode = (typeof AUTH_MODES)[number];
 /** Never valid in production; config validation rejects it there. */
 export const DEV_WEBHOOK_SIGNING_SECRET = "dev-only-insecure-webhook-secret-do-not-use-in-prod";
 
+/** WebSocket endpoint (HTTP upgrade), versioned like the REST API. */
+export const REALTIME_PATH = `/ws/${API_VERSION}/realtime` as const;
+
 /** How long graceful shutdown may take before the process is force-exited. */
 export const SHUTDOWN_TIMEOUT_MS = 10_000;

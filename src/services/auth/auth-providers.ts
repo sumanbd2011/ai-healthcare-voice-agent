@@ -1,7 +1,5 @@
-import type { Request } from "express";
-
 import type { AppConfig } from "../../interfaces/app-config.interface.js";
-import { ROLES, type AuthenticatedUser, type AuthProvider, type Role } from "../../interfaces/auth.interface.js";
+import { readHeader, ROLES, type AuthenticatedUser, type AuthProvider, type AuthRequest, type Role } from "../../interfaces/auth.interface.js";
 import { AppError } from "../../utils/app-error.js";
 
 export const DEV_USER_ID_HEADER = "X-Dev-User-Id";
@@ -33,9 +31,9 @@ export class MockAuthProvider implements AuthProvider {
     }
   }
 
-  async authenticate(req: Request): Promise<AuthenticatedUser | null> {
-    const userId = req.get(DEV_USER_ID_HEADER);
-    const rolesHeader = req.get(DEV_USER_ROLES_HEADER);
+  async authenticate(request: AuthRequest): Promise<AuthenticatedUser | null> {
+    const userId = readHeader(request, DEV_USER_ID_HEADER);
+    const rolesHeader = readHeader(request, DEV_USER_ROLES_HEADER);
     if (userId === undefined && rolesHeader === undefined) return null;
 
     if (userId === undefined || !SAFE_USER_ID.test(userId)) {
