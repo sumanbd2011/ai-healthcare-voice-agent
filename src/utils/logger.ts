@@ -1,6 +1,7 @@
 import { config } from "../config/index.js";
 import type { LogLevel } from "../constants/app.js";
 import { redactSensitive } from "./redact.js";
+import { getRequestContext } from "./request-context.js";
 
 type LogMeta = Record<string, unknown>;
 
@@ -22,7 +23,10 @@ function write(level: LogLevel, message: string, meta?: LogMeta): void {
   if (LEVEL_PRIORITY[level] < LEVEL_PRIORITY[config.logLevel]) return;
 
   const timestamp = new Date().toISOString();
-  const safeMeta = meta === undefined ? undefined : redactSensitive(meta);
+  // Every line logged while handling a request carries that request's correlation ID.
+  const requestId = getRequestContext()?.requestId;
+  const fullMeta = requestId === undefined ? meta : { requestId, ...meta };
+  const safeMeta = fullMeta === undefined ? undefined : redactSensitive(fullMeta);
 
   // Production: one JSON object per line for log collectors. Development: human-readable.
   const line = config.isProduction

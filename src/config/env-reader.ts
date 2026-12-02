@@ -50,15 +50,34 @@ export class EnvReader {
   }
 
   port(name: string, defaultValue: number): number {
+    return this.integer(name, { defaultValue, min: 1, max: 65535 });
+  }
+
+  integer(name: string, { defaultValue, min, max }: { defaultValue: number; min: number; max: number }): number {
     const value = this.raw(name);
     if (value === undefined) return defaultValue;
 
-    const port = Number(value);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      this.issues.push(`${name} must be an integer between 1 and 65535`);
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+      this.issues.push(`${name} must be an integer between ${min} and ${max}`);
       return defaultValue;
     }
-    return port;
+    return parsed;
+  }
+
+  /** An optional secret. Its value is never included in any message. */
+  optionalSecret(name: string, { minLength }: { minLength: number }): string | null {
+    const value = this.raw(name);
+    if (value === undefined) return null;
+    if (value.length < minLength) {
+      this.issues.push(`${name} must be at least ${minLength} characters long`);
+    }
+    return value;
+  }
+
+  /** Records a rule that spans several variables (e.g. "X is not allowed in production"). */
+  addIssue(message: string): void {
+    this.issues.push(message);
   }
 
   /** Generic over the allowed values, so the return type is the literal union (e.g. "debug" | "info"). */

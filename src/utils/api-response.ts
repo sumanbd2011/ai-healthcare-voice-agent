@@ -4,7 +4,9 @@ import { HTTP_STATUS, type HttpStatusCode } from "../constants/http-status.js";
 import type {
   ApiErrorBody,
   ApiErrorResponse,
+  ApiPaginatedResponse,
   ApiSuccessResponse,
+  PaginationMeta,
 } from "../types/api-response.types.js";
 
 export const DEFAULT_SUCCESS_MESSAGE = "Request successful";
@@ -43,4 +45,20 @@ export function sendSuccess<T>(
   { message, statusCode = HTTP_STATUS.OK }: SendSuccessOptions = {},
 ): Response<ApiSuccessResponse<T>> {
   return res.status(statusCode).json(buildSuccessResponse(data, message));
+}
+
+/** Sends one page of a collection plus pagination metadata. */
+export function sendPaginated<T>(
+  res: Response,
+  items: T[],
+  pagination: PaginationMeta,
+  message: string = DEFAULT_SUCCESS_MESSAGE,
+): Response<ApiPaginatedResponse<T>> {
+  const body: ApiPaginatedResponse<T> = { ...buildSuccessResponse(items, message), pagination };
+  return res.status(HTTP_STATUS.OK).json(body);
+}
+
+/** 204 No Content: success with no response body (used by DELETE). */
+export function sendNoContent(res: Response): void {
+  res.status(HTTP_STATUS.NO_CONTENT).end();
 }

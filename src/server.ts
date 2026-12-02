@@ -1,10 +1,20 @@
 import { createApp } from "./app.js";
 import { config, getLoggableConfig } from "./config/index.js";
-import { API_PREFIX, SHUTDOWN_TIMEOUT_MS } from "./constants/app.js";
+import { API_PREFIX, DOCS_PATH, SHUTDOWN_TIMEOUT_MS } from "./constants/app.js";
+import { createDependencies } from "./dependencies.js";
+import { seedDoctors } from "./modules/doctors/doctor.seed.js";
 import { logger } from "./utils/logger.js";
 
 const { host, port } = config.server;
-const app = createApp();
+const deps = createDependencies(config);
+
+// Fictional sample data so the API is explorable locally. Data is in memory and lost on restart.
+if (config.isDevelopment) {
+  const seeded = await seedDoctors(deps.doctorRepository);
+  logger.info(`Seeded ${seeded} sample doctors (in-memory, development only)`);
+}
+
+const app = createApp(config, deps);
 
 const server = app.listen(port, host, (error?: Error) => {
   // Express 5 passes listen errors (e.g. EADDRINUSE) to this callback.
@@ -16,6 +26,13 @@ const server = app.listen(port, host, (error?: Error) => {
   logger.info(`${config.appName} started`, getLoggableConfig());
   logger.info(`API URL     : http://localhost:${port}${API_PREFIX}`);
   logger.info(`Health URL  : http://localhost:${port}${API_PREFIX}/health`);
+  if (!config.isProduction) {
+    logger.info(`API docs    : http://localhost:${port}${DOCS_PATH}`);
+  }
+  logger.info("Webhook providers enabled", { providers: [...deps.webhookProviders.keys()] });
+  if (config.auth.mode === "mock") {
+    logger.warn("MOCK AUTHENTICATION ENABLED: identity comes from X-Dev-User-* headers. Development only.");
+  }
 });
 
 let isShuttingDown = false;

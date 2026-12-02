@@ -5,6 +5,8 @@ dist/
 .env.local
 
 *.log
+logs/
+coverage/
 
 .vscode/*
 !.vscode/extensions.json

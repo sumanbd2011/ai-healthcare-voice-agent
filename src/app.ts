@@ -3,45 +3,91 @@ import express, { type Express } from "express";
 import helmet from "helmet";
 
 import { config } from "./config/index.js";
-import { API_PREFIX, REQUEST_BODY_LIMIT } from "./constants/app.js";
+import { API_PREFIX, DOCS_PATH, REQUEST_BODY_LIMIT, WEBHOOK_PATH } from "./constants/app.js";
 import { getRoot } from "./controllers/system.controller.js";
-import { errorHandler } from "./middleware/error-handler.middleware.js";
-import { notFoundHandler } from "./middleware/not-found.middleware.js";
-import { requestLogger } from "./middleware/request-logger.middleware.js";
+import { createDependencies, type AppDependencies } from "./dependencies.js";
 import type { AppConfig } from "./interfaces/app-config.interface.js";
+import { createErrorHandler } from "./middleware/error-handler.middleware.js";
+import { notFoundHandler } from "./middleware/not-found.middleware.js";
+import { createRateLimiter } from "./middleware/rate-limit.middleware.js";
+import { REQUEST_ID_HEADER, requestContext } from "./middleware/request-context.middleware.js";
+import { requestLogger } from "./middleware/request-logger.middleware.js";
+import { createDocsRouter } from "./modules/docs/docs.routes.js";
+import { createWebhookRouter } from "./modules/webhooks/webhook.routes.js";
+import { WebhookService } from "./modules/webhooks/webhook.service.js";
 import { createApiRouter } from "./routes/index.js";
+import { DEV_USER_ID_HEADER, DEV_USER_ROLES_HEADER } from "./services/auth/auth-providers.js";
 
 /**
  * Builds the Express application without starting a server,
- * so it can also be used by tests (which may pass a custom config).
+ * so it can also be used by tests (which may pass a custom config and dependencies).
  *
  * Middleware order matters: requests flow top to bottom.
  */
-export function createApp(appConfig: AppConfig = config): Express {
+export function createApp(
+  appConfig: AppConfig = config,
+  deps: AppDependencies = createDependencies(appConfig),
+): Express {
   const app = express();
 
-  // 1. Security and cross-cutting middleware
+  // Behind a load balancer, trust exactly N proxy hops so req.ip / req.protocol are
+  // the client's real values. Never `true`: anyone could then spoof X-Forwarded-For
+  // and dodge the rate limiter.
+  if (appConfig.server.trustProxyHops > 0) {
+    app.set("trust proxy", appConfig.server.trustProxyHops);
+  }
+
+  // 1. Request context first: everything after it (logs, errors) can see the request ID.
+  app.use(requestContext);
+
+  // 2. Security and cross-cutting middleware
   app.use(helmet());
   app.use(
     cors({
       origin: [...appConfig.cors.origins],
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-      allowedHeaders: ["Content-Type", "Authorization"],
+      allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        REQUEST_ID_HEADER,
+        ...(appConfig.auth.mode === "mock" ? [DEV_USER_ID_HEADER, DEV_USER_ROLES_HEADER] : []),
+      ],
+      exposedHeaders: [REQUEST_ID_HEADER, "Location", "Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"],
     }),
   );
   app.use(requestLogger);
 
-  // 2. Body parsing
+  // 3. Development-only API docs (before the rate limiter: Swagger UI loads many assets).
+  if (!appConfig.isProduction) {
+    app.use(DOCS_PATH, createDocsRouter(appConfig));
+  }
+
+  // 4. Rate limiting, before body parsing so rejected requests cost as little as possible.
+  //    Health checks are exempt: load balancers poll them constantly.
+  app.use(
+    API_PREFIX,
+    createRateLimiter({
+      windowMs: appConfig.rateLimit.windowMs,
+      maxRequests: appConfig.rateLimit.maxRequests,
+      store: deps.rateLimitStore,
+      skip: (req) => req.path === "/health",
+    }),
+  );
+
+  // 5. Webhooks BEFORE the JSON parser: signature checks need the untouched raw body.
+  app.use(WEBHOOK_PATH, createWebhookRouter(new WebhookService(deps.webhookProviders, deps.webhookHandlers, deps.idempotencyStore)));
+
+  // 6. Body parsing (size-limited) for everything else
   app.use(express.json({ limit: REQUEST_BODY_LIMIT }));
   app.use(express.urlencoded({ extended: true, limit: REQUEST_BODY_LIMIT }));
 
-  // 3. Routes
+  // 7. Routes
   app.get("/", getRoot);
-  app.use(API_PREFIX, createApiRouter(appConfig));
+  app.use(API_PREFIX, createApiRouter(appConfig, deps));
 
-  // 4. Fallbacks: these must be registered last
+  // 8. Fallbacks: these must be registered last
   app.use(notFoundHandler);
-  app.use(errorHandler);
+  app.use(createErrorHandler(appConfig));
 
   return app;
 }

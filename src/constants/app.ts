@@ -14,5 +14,23 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 /** Request body size limit for JSON and URL-encoded payloads. */
 export const REQUEST_BODY_LIMIT = "1mb";
 
+/** Webhook payloads are small (Twilio sends a few KB); a tighter limit reduces abuse. */
+export const WEBHOOK_BODY_LIMIT = "256kb";
+
+export const WEBHOOK_PATH = `${API_PREFIX}/webhooks` as const;
+
+export const DOCS_PATH = `${API_PREFIX}/docs` as const;
+
+/**
+ * Authentication modes. "mock" is development-only; "disabled" rejects every protected
+ * request. A real "jwt" mode will be added when the identity provider is chosen.
+ */
+export const AUTH_MODES = ["mock", "disabled"] as const;
+
+export type AuthMode = (typeof AUTH_MODES)[number];
+
+/** Never valid in production; config validation rejects it there. */
+export const DEV_WEBHOOK_SIGNING_SECRET = "dev-only-insecure-webhook-secret-do-not-use-in-prod";
+
 /** How long graceful shutdown may take before the process is force-exited. */
 export const SHUTDOWN_TIMEOUT_MS = 10_000;

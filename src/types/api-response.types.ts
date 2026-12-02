@@ -6,6 +6,8 @@ export type ErrorDetails = Record<string, unknown>;
 export interface ApiErrorBody {
   code: ErrorCode;
   details?: ErrorDetails;
+  /** Correlation ID (also in the X-Request-Id header). Quote it when reporting a problem. */
+  requestId?: string;
   /** Only populated outside production. */
   stack?: string;
 }
@@ -16,6 +18,20 @@ export interface ApiSuccessResponse<T> {
   message: string;
   data: T;
   timestamp: string;
+}
+
+export interface PaginationMeta {
+  currentPage: number;
+  pageSize: number;
+  totalRecords: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
+/** Success envelope for collections: `data` is one page of items, `pagination` describes the rest. */
+export interface ApiPaginatedResponse<T> extends ApiSuccessResponse<T[]> {
+  pagination: PaginationMeta;
 }
 
 export interface ApiErrorResponse {

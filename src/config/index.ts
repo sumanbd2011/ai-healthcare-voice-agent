@@ -1,6 +1,6 @@
 import dotenv from "dotenv";
 
-import { ENVIRONMENTS, LOG_LEVELS } from "../constants/app.js";
+import { AUTH_MODES, DEV_WEBHOOK_SIGNING_SECRET, ENVIRONMENTS, LOG_LEVELS } from "../constants/app.js";
 import type { AppConfig } from "../interfaces/app-config.interface.js";
 import { EnvReader, type EnvSource } from "./env-reader.js";
 
@@ -33,6 +33,7 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
     server: Object.freeze({
       host: env.string("HOST", "0.0.0.0"),
       port: env.port("PORT", 3000),
+      trustProxyHops: env.integer("TRUST_PROXY_HOPS", { defaultValue: 0, min: 0, max: 10 }),
     }),
     cors: Object.freeze({
       origins: Object.freeze(
@@ -44,10 +45,40 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
         }),
       ),
     }),
+    auth: Object.freeze({
+      mode: env.oneOf("AUTH_MODE", AUTH_MODES, isProduction ? "disabled" : "mock"),
+    }),
+    rateLimit: Object.freeze({
+      windowMs: env.integer("RATE_LIMIT_WINDOW_MS", { defaultValue: 60_000, min: 1_000, max: 3_600_000 }),
+      maxRequests: env.integer("RATE_LIMIT_MAX_REQUESTS", { defaultValue: 100, min: 1, max: 100_000 }),
+    }),
+    webhooks: Object.freeze({
+      signingSecret:
+        env.optionalSecret("WEBHOOK_SIGNING_SECRET", { minLength: 32 }) ??
+        // Development convenience only. Production without a secret = provider disabled.
+        (isProduction ? null : DEV_WEBHOOK_SIGNING_SECRET),
+    }),
   };
+
+  if (isProduction) {
+    applyProductionChecks(env, config);
+  }
 
   env.assertValid();
   return Object.freeze(config);
+}
+
+/** Rules that make an otherwise valid configuration unsafe for production. */
+function applyProductionChecks(env: EnvReader, appConfig: AppConfig): void {
+  if (appConfig.auth.mode === "mock") {
+    env.addIssue("AUTH_MODE=mock is development-only and is not allowed in production");
+  }
+  if (appConfig.cors.origins.some((origin) => !origin.startsWith("https://"))) {
+    env.addIssue("CORS_ORIGIN must only contain https:// origins in production");
+  }
+  if (appConfig.webhooks.signingSecret === DEV_WEBHOOK_SIGNING_SECRET) {
+    env.addIssue("WEBHOOK_SIGNING_SECRET must not be the development placeholder in production");
+  }
 }
 
 /** Validated configuration, created once when this module is first imported. */
@@ -64,7 +95,12 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
     logLevel: appConfig.logLevel,
     host: appConfig.server.host,
     port: appConfig.server.port,
+    trustProxyHops: appConfig.server.trustProxyHops,
     corsOrigins: appConfig.cors.origins,
+    authMode: appConfig.auth.mode,
+    rateLimit: `${appConfig.rateLimit.maxRequests} requests / ${appConfig.rateLimit.windowMs} ms`,
+    // Report only whether a secret exists, never the secret itself.
+    webhookSigning: appConfig.webhooks.signingSecret === null ? "disabled" : "configured",
   };
 }
 

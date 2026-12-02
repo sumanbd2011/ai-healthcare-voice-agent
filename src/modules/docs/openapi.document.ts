@@ -1,0 +1,340 @@
+import { z } from "zod";
+
+import { API_PREFIX, AUTH_MODES } from "../../constants/app.js";
+import { ERROR_CODES } from "../../constants/error-codes.js";
+import type { AppConfig } from "../../interfaces/app-config.interface.js";
+import { ROLES } from "../../interfaces/auth.interface.js";
+import { REQUEST_ID_HEADER } from "../../middleware/request-context.middleware.js";
+import { DEV_USER_ID_HEADER, DEV_USER_ROLES_HEADER } from "../../services/auth/auth-providers.js";
+import { uuidParamsSchema } from "../../utils/common-schemas.js";
+import { MAX_DOCTOR_PAGE_SIZE } from "../doctors/doctor.constants.js";
+import {
+  createDoctorBodySchema,
+  doctorResponseSchema,
+  listDoctorsQuerySchema,
+  patchDoctorBodySchema,
+  replaceDoctorBodySchema,
+} from "../doctors/doctor.schemas.js";
+import { SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../webhooks/hmac-signature.verifier.js";
+import { internalWebhookEventSchema, webhookRequest, webhookResultSchema } from "../webhooks/webhook.schemas.js";
+
+type JsonSchema = Record<string, unknown>;
+
+/**
+ * The OpenAPI document is GENERATED from the same Zod schemas that validate requests,
+ * so documentation cannot drift from behaviour.
+ */
+const componentSchemas = [
+  createDoctorBodySchema,
+  replaceDoctorBodySchema,
+  patchDoctorBodySchema,
+  doctorResponseSchema,
+  internalWebhookEventSchema,
+  webhookResultSchema,
+] as const;
+
+// "input" = what clients SEND (fields with defaults become optional).
+// Response schemas have no transforms/defaults, so "input" describes them correctly too.
+function toJsonSchema(schema: z.ZodType): JsonSchema {
+  const { $schema: _ignored, ...jsonSchema } = z.toJSONSchema(schema, { io: "input" }) as JsonSchema;
+  return jsonSchema;
+}
+
+/** Converts every schema that has a `meta({ id })` into an OpenAPI component, cross-linked by $ref. */
+function buildComponentSchemas(): Record<string, JsonSchema> {
+  const registry = z.registry<{ id: string }>();
+  for (const schema of componentSchemas) {
+    const id = schema.meta()?.id;
+    if (typeof id === "string") registry.add(schema, { id });
+  }
+  const { schemas } = z.toJSONSchema(registry, { io: "input", uri: (id) => `#/components/schemas/${id}` });
+  return Object.fromEntries(
+    Object.entries(schemas).map(([id, schema]) => {
+      const { $schema: _ignored, $id: _id, ...rest } = schema as JsonSchema;
+      return [id, rest];
+    }),
+  );
+}
+
+function ref(schema: z.ZodType): JsonSchema {
+  const id = schema.meta()?.id;
+  if (id === undefined) throw new Error("OpenAPI component schemas need a meta id");
+  return { $ref: `#/components/schemas/${id}` };
+}
+
+/** Turns a z.object used for query/route params into OpenAPI parameter objects. */
+function parametersFrom(schema: z.ZodObject, location: "query" | "path"): JsonSchema[] {
+  return Object.entries(schema.shape).map(([name, field]) => {
+    const { description, ...fieldSchema } = toJsonSchema(field as z.ZodType);
+    return {
+      name,
+      in: location,
+      required: location === "path" || !(field as z.ZodType).safeParse(undefined).success,
+      ...(typeof description === "string" ? { description } : {}),
+      schema: fieldSchema,
+    };
+  });
+}
+
+const errorResponseSchema: JsonSchema = {
+  type: "object",
+  required: ["success", "message", "error", "timestamp"],
+  properties: {
+    success: { const: false },
+    message: { type: "string" },
+    error: {
+      type: "object",
+      required: ["code"],
+      properties: {
+        code: { type: "string", enum: Object.values(ERROR_CODES) },
+        details: { type: "object", additionalProperties: true },
+        requestId: { type: "string", description: `Same value as the ${REQUEST_ID_HEADER} response header` },
+      },
+    },
+    timestamp: { type: "string", format: "date-time" },
+  },
+};
+
+const validationErrorResponseSchema: JsonSchema = {
+  allOf: [
+    { $ref: "#/components/schemas/ErrorResponse" },
+    {
+      type: "object",
+      properties: {
+        error: {
+          type: "object",
+          properties: {
+            code: { const: ERROR_CODES.VALIDATION_ERROR },
+            details: {
+              type: "object",
+              properties: {
+                issues: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: ["location", "field", "message", "code"],
+                    properties: {
+                      location: { type: "string", enum: ["params", "query", "body"] },
+                      field: { type: "string", example: "email" },
+                      message: { type: "string", example: "Invalid email address" },
+                      code: { type: "string", example: "invalid_format" },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  ],
+};
+
+const paginationSchema: JsonSchema = {
+  type: "object",
+  required: ["currentPage", "pageSize", "totalRecords", "totalPages", "hasNextPage", "hasPreviousPage"],
+  properties: {
+    currentPage: { type: "integer", example: 1 },
+    pageSize: { type: "integer", example: 20 },
+    totalRecords: { type: "integer", example: 42 },
+    totalPages: { type: "integer", example: 3 },
+    hasNextPage: { type: "boolean" },
+    hasPreviousPage: { type: "boolean" },
+  },
+};
+
+function successEnvelope(data: JsonSchema, extra: Record<string, JsonSchema> = {}): JsonSchema {
+  return {
+    type: "object",
+    required: ["success", "message", "data", "timestamp", ...Object.keys(extra)],
+    properties: {
+      success: { const: true },
+      message: { type: "string" },
+      data,
+      ...extra,
+      timestamp: { type: "string", format: "date-time" },
+    },
+  };
+}
+
+const json = (schema: JsonSchema) => ({ "application/json": { schema } });
+const errorRef = (name: string) => ({ $ref: `#/components/responses/${name}` });
+
+const doctorSecurity = [{ devUserId: [], devUserRoles: [] }];
+const idParameters = parametersFrom(uuidParamsSchema, "path");
+const singleDoctorResponse = (description: string) => ({
+  description,
+  content: json(successEnvelope(ref(doctorResponseSchema))),
+});
+
+export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
+  const schemas: Record<string, JsonSchema> = {
+    ErrorResponse: errorResponseSchema,
+    ValidationErrorResponse: validationErrorResponseSchema,
+    Pagination: paginationSchema,
+    ...buildComponentSchemas(),
+  };
+
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: `${appConfig.appName} API`,
+      version: "1.0.0",
+      description: [
+        "Development documentation. **Not served in production.**",
+        "",
+        `Authentication is a development-only mock (AUTH_MODE: ${AUTH_MODES.join(" | ")}; current: \`${appConfig.auth.mode}\`).`,
+        `Send \`${DEV_USER_ID_HEADER}\` and \`${DEV_USER_ROLES_HEADER}\` (comma-separated: ${ROLES.join(", ")}).`,
+        "A JWT bearer scheme will replace these headers later.",
+      ].join("\n"),
+    },
+    servers: [{ url: API_PREFIX }],
+    tags: [
+      { name: "Doctors", description: "Doctor directory (in-memory store for now)" },
+      { name: "Webhooks", description: "Signed machine-to-machine callbacks" },
+    ],
+    paths: {
+      "/doctors": {
+        get: {
+          tags: ["Doctors"],
+          summary: "List doctors (paginated, searchable, filterable, sortable)",
+          description: `Any authenticated role. pageSize is capped at ${MAX_DOCTOR_PAGE_SIZE}.`,
+          security: doctorSecurity,
+          parameters: parametersFrom(listDoctorsQuerySchema, "query"),
+          responses: {
+            200: {
+              description: "One page of doctors",
+              content: json(
+                successEnvelope({ type: "array", items: ref(doctorResponseSchema) }, { pagination: { $ref: "#/components/schemas/Pagination" } }),
+              ),
+            },
+            401: errorRef("Unauthorized"),
+            422: errorRef("ValidationError"),
+            429: errorRef("TooManyRequests"),
+          },
+        },
+        post: {
+          tags: ["Doctors"],
+          summary: "Create a doctor",
+          description: "Admin only. Returns 201 with a Location header.",
+          security: doctorSecurity,
+          requestBody: { required: true, content: json(ref(createDoctorBodySchema)) },
+          responses: {
+            201: singleDoctorResponse("Created"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            409: errorRef("Conflict"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/doctors/{id}": {
+        parameters: idParameters,
+        get: {
+          tags: ["Doctors"],
+          summary: "Get a doctor by ID",
+          security: doctorSecurity,
+          responses: {
+            200: singleDoctorResponse("The doctor"),
+            401: errorRef("Unauthorized"),
+            404: errorRef("NotFound"),
+            422: errorRef("ValidationError"),
+          },
+        },
+        put: {
+          tags: ["Doctors"],
+          summary: "Replace a doctor",
+          description: "Admin only. Full replacement: omitted optional fields are reset to defaults.",
+          security: doctorSecurity,
+          requestBody: { required: true, content: json(ref(replaceDoctorBodySchema)) },
+          responses: {
+            200: singleDoctorResponse("Replaced"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            409: errorRef("Conflict"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+        patch: {
+          tags: ["Doctors"],
+          summary: "Partially update a doctor",
+          description: "Admin: any field. Doctor: only their own profile, only `phone` and `isAcceptingNewPatients`.",
+          security: doctorSecurity,
+          requestBody: { required: true, content: json(ref(patchDoctorBodySchema)) },
+          responses: {
+            200: singleDoctorResponse("Updated"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            409: errorRef("Conflict"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+        delete: {
+          tags: ["Doctors"],
+          summary: "Delete a doctor",
+          description: "Admin only.",
+          security: doctorSecurity,
+          responses: {
+            204: { description: "Deleted (no body)" },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+          },
+        },
+      },
+      "/webhooks/{provider}": {
+        parameters: parametersFrom(webhookRequest.params, "path"),
+        post: {
+          tags: ["Webhooks"],
+          summary: "Receive a signed webhook event",
+          description: [
+            "No user authentication; the HMAC signature authenticates the sender.",
+            `\`${SIGNATURE_HEADER}\` = \`v1=\` + hex(HMAC-SHA256(secret, \`<timestamp>.<raw body>\`)),`,
+            `\`${TIMESTAMP_HEADER}\` = Unix seconds (must be within 5 minutes).`,
+            "Re-sending an event ID returns status `duplicate` without re-processing.",
+            "Twilio uses a different scheme (X-Twilio-Signature) and is not supported yet.",
+          ].join("\n"),
+          parameters: [
+            { name: SIGNATURE_HEADER, in: "header", required: true, schema: { type: "string", example: "v1=5d41402abc4b2a76b9719d911017c592..." } },
+            { name: TIMESTAMP_HEADER, in: "header", required: true, schema: { type: "string", example: "1767225600" } },
+          ],
+          requestBody: { required: true, content: json(ref(internalWebhookEventSchema)) },
+          responses: {
+            200: { description: "Processed, duplicate or ignored", content: json(successEnvelope(ref(webhookResultSchema))) },
+            400: errorRef("BadRequest"),
+            401: errorRef("InvalidSignature"),
+            404: errorRef("NotFound"),
+            409: errorRef("Conflict"),
+            413: errorRef("PayloadTooLarge"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+    },
+    components: {
+      schemas,
+      securitySchemes: {
+        devUserId: { type: "apiKey", in: "header", name: DEV_USER_ID_HEADER, description: "DEVELOPMENT ONLY mock user ID" },
+        devUserRoles: { type: "apiKey", in: "header", name: DEV_USER_ROLES_HEADER, description: `DEVELOPMENT ONLY roles: ${ROLES.join(", ")}` },
+      },
+      responses: {
+        BadRequest: { description: "Malformed request", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        Unauthorized: { description: "Missing or invalid credentials", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        InvalidSignature: { description: "Webhook signature missing, invalid or expired", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        Forbidden: { description: "Authenticated but not allowed", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        NotFound: { description: "Resource not found", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        Conflict: { description: "Conflicts with existing state (duplicate email/license, event in progress)", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        PayloadTooLarge: { description: "Body exceeds the size limit", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        UnsupportedMediaType: { description: "Content-Type must be application/json", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        ValidationError: { description: "Request failed validation", content: json({ $ref: "#/components/schemas/ValidationErrorResponse" }) },
+        TooManyRequests: { description: "Rate limit exceeded (see Retry-After)", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+      },
+    },
+  };
+}
