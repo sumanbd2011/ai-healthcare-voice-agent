@@ -72,10 +72,36 @@ export interface ChatMessagesTable {
   CreatedAt: Date;
 }
 
+/** dbo.RealtimeTickets (migration 003). PK TokenHash; never holds the ticket itself. */
+export interface RealtimeTicketsTable {
+  /** Lowercase hex SHA-256 of the ticket. */
+  TokenHash: string;
+  UserId: string;
+  /** Comma-separated roles, e.g. "doctor,admin". */
+  Roles: string;
+  /** 'mock' | 'jwt' (CK_RealtimeTickets_AuthMethod). */
+  AuthMethod: string;
+  ExpiresAt: Date;
+  CreatedAt: Generated<Date>;
+}
+
+/** dbo.IdempotencyKeys (migration 003). PK IdempotencyKey. */
+export interface IdempotencyKeysTable {
+  IdempotencyKey: string;
+  /** 'in-progress' | 'completed' (CK_IdempotencyKeys_State). */
+  State: string;
+  Outcome: string | null;
+  FirstSeenAt: Date;
+  CompletedAt: Date | null;
+  ExpiresAt: Date;
+}
+
 /** Every table Kysely knows about. Add a property per table as migrations create them. */
 export interface Database {
   Doctors: DoctorsTable;
   ChatRooms: ChatRoomsTable;
   ChatRoomMembers: ChatRoomMembersTable;
   ChatMessages: ChatMessagesTable;
+  RealtimeTickets: RealtimeTicketsTable;
+  IdempotencyKeys: IdempotencyKeysTable;
 }

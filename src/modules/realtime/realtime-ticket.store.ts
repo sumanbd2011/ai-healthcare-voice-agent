@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import type { AuthenticatedUser } from "../../interfaces/auth.interface.js";
+import type { ExpiringStore } from "../../interfaces/maintenance.interface.js";
 import { AppError } from "../../utils/app-error.js";
 
 /**
@@ -18,19 +19,35 @@ export interface IssuedTicket {
   readonly expiresAt: Date;
 }
 
-/** Storage contract. In-memory now; Redis (SET with EX + GETDEL) when there are several instances. */
-export interface RealtimeTicketStore {
+/**
+ * Storage contract: in memory (one instance) or SQL Server (dbo.RealtimeTickets, shared by
+ * every instance). Redis would be SET with EX + GETDEL.
+ * tests/contracts/expiring-stores.contract.ts proves the implementations behave the same.
+ */
+export interface RealtimeTicketStore extends ExpiringStore {
   issue(user: AuthenticatedUser, ttlMs: number): Promise<IssuedTicket>;
   /** Deletes the ticket and returns its user. Unknown, expired or already used → null. */
   consume(ticket: string): Promise<AuthenticatedUser | null>;
 }
 
+/** Upper bound on outstanding tickets, so issuing can't exhaust memory or fill the table. */
+export const DEFAULT_MAX_TICKETS = 10_000;
+
 const TICKET_PREFIX = "rt_";
 /** "rt_" + 32 random bytes in base64url (256 bits: unguessable). */
 export const TICKET_PATTERN = /^rt_[A-Za-z0-9_-]{43}$/;
 
-/** Only a hash is stored, so a memory dump or debug print never contains a usable ticket. */
-function hashTicket(ticket: string): string {
+/** A new random ticket. */
+export function generateTicket(): string {
+  return TICKET_PREFIX + randomBytes(32).toString("base64url");
+}
+
+/**
+ * Only a hash is stored, so a memory dump, a debug print or a database backup never contains
+ * a usable ticket. A plain (unsalted) SHA-256 is enough here: the ticket has 256 random bits,
+ * so there is nothing to brute-force, unlike a password.
+ */
+export function hashTicket(ticket: string): string {
   return createHash("sha256").update(ticket).digest("hex");
 }
 
@@ -42,7 +59,7 @@ interface StoredTicket {
 export interface InMemoryRealtimeTicketStoreOptions {
   /** Clock (ms). Tests inject one to expire tickets without waiting. */
   now?: () => number;
-  /** Upper bound on outstanding tickets, so issuing can't exhaust memory. */
+  /** Upper bound on outstanding (unexpired) tickets. */
   maxTickets?: number;
 }
 
@@ -51,7 +68,7 @@ export class InMemoryRealtimeTicketStore implements RealtimeTicketStore {
   private readonly now: () => number;
   private readonly maxTickets: number;
 
-  constructor({ now = Date.now, maxTickets = 10_000 }: InMemoryRealtimeTicketStoreOptions = {}) {
+  constructor({ now = Date.now, maxTickets = DEFAULT_MAX_TICKETS }: InMemoryRealtimeTicketStoreOptions = {}) {
     this.now = now;
     this.maxTickets = maxTickets;
   }
@@ -63,7 +80,7 @@ export class InMemoryRealtimeTicketStore implements RealtimeTicketStore {
       throw AppError.tooManyRequests(Math.ceil(ttlMs / 1000));
     }
 
-    const ticket = TICKET_PREFIX + randomBytes(32).toString("base64url");
+    const ticket = generateTicket();
     const expiresAt = now + ttlMs;
     this.tickets.set(hashTicket(ticket), { user: structuredClone(user), expiresAt });
     return { ticket, expiresAt: new Date(expiresAt) };
@@ -78,6 +95,19 @@ export class InMemoryRealtimeTicketStore implements RealtimeTicketStore {
     this.tickets.delete(key);
     if (stored === undefined || stored.expiresAt <= this.now()) return null;
     return stored.user;
+  }
+
+  async deleteExpired(limit: number): Promise<number> {
+    const now = this.now();
+    let deleted = 0;
+    for (const [key, stored] of this.tickets) {
+      if (deleted >= limit) break;
+      if (stored.expiresAt <= now) {
+        this.tickets.delete(key);
+        deleted += 1;
+      }
+    }
+    return deleted;
   }
 
   get size(): number {

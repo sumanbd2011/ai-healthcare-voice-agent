@@ -27,3 +27,12 @@ export function fromRowVersion(value: Buffer): string {
 export function toRowVersions(versions: readonly string[]): Buffer[] {
   return versions.filter((version) => ROW_VERSION_HEX.test(version)).map((version) => Buffer.from(version, "hex"));
 }
+
+/**
+ * Validates a row limit for `TOP (n)`. Kysely writes the number INTO the SQL text (it is not a
+ * parameter), so it must be a plain positive integer, never anything derived from user input.
+ */
+export function topLimit(limit: number): number {
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError("limit must be a positive integer");
+  return limit;
+}

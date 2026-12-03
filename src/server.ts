@@ -8,6 +8,7 @@ import { waitForDatabase } from "./infrastructure/database/database-startup.js";
 import { seedDoctors } from "./modules/doctors/doctor.seed.js";
 import { createRealtimeServer } from "./modules/realtime/realtime.server.js";
 import { createAppMessageRouter } from "./realtime-router.js";
+import { MaintenanceService } from "./services/maintenance.service.js";
 import { logger } from "./utils/logger.js";
 
 const { host, port } = config.server;
@@ -66,6 +67,13 @@ const server = app.listen(port, host, (error?: Error) => {
   }
 });
 
+// Deletes expired tickets and idempotency keys in small batches (every minute, in the background).
+const maintenance = new MaintenanceService([
+  { name: "realtime-tickets", store: deps.realtimeTicketStore },
+  { name: "idempotency-keys", store: deps.idempotencyStore },
+]);
+maintenance.start();
+
 // WebSockets share the HTTP server's port: they arrive as HTTP "upgrade" requests.
 const realtime = createRealtimeServer(config, deps, { router: createAppMessageRouter(config, deps) });
 realtime.attach(server);
@@ -77,6 +85,7 @@ function shutdown(signal: string, exitCode = 0): void {
   isShuttingDown = true;
 
   logger.info(`${signal} received. Shutting down gracefully...`);
+  const maintenanceStopped = maintenance.stop();
 
   // Don't let open keep-alive connections hold the process open forever.
   const forceExitTimer = setTimeout(() => {
@@ -87,7 +96,7 @@ function shutdown(signal: string, exitCode = 0): void {
 
   // WebSockets first (close code 1001), so clients learn the server is going away
   // instead of seeing a dropped connection. Then stop the HTTP server. The database
-  // pool goes last: in-flight requests may still need it until the HTTP server closes.
+  // pool goes last: in-flight requests (and a cleanup batch) may still need it.
   void realtime
     .close()
     .catch((error: unknown) => logger.error("Error while closing WebSocket server", { error }))
@@ -98,7 +107,7 @@ function shutdown(signal: string, exitCode = 0): void {
           process.exit(1);
         }
         logger.info("HTTP server closed.");
-        void closeDatabase().finally(() => process.exit(exitCode));
+        void maintenanceStopped.then(closeDatabase).finally(() => process.exit(exitCode));
       });
       server.closeIdleConnections();
     });

@@ -12,12 +12,13 @@ export interface InMemoryIdempotencyStoreOptions {
   now?: () => number;
 }
 
-const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000; // Twilio and most providers retry for well under 24 h
+/** Twilio and most providers retry for well under 24 h. */
+export const DEFAULT_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Single-instance idempotency store. Entries expire after `ttlMs`.
- * Lost on restart: acceptable for a foundation, but production needs a shared,
- * durable store (Redis or a SQL table with a UNIQUE key).
+ * Lost on restart, and not shared between instances: DATA_PROVIDER=sqlserver uses
+ * SqlServerIdempotencyStore (idempotency.sqlserver.store.ts) instead.
  */
 export class InMemoryIdempotencyStore implements IdempotencyStore {
   // Map preserves insertion order, which makes "evict the oldest" cheap.
@@ -26,7 +27,7 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
   private readonly maxEntries: number;
   private readonly now: () => number;
 
-  constructor({ ttlMs = DEFAULT_TTL_MS, maxEntries = 10_000, now = Date.now }: InMemoryIdempotencyStoreOptions = {}) {
+  constructor({ ttlMs = DEFAULT_IDEMPOTENCY_TTL_MS, maxEntries = 10_000, now = Date.now }: InMemoryIdempotencyStoreOptions = {}) {
     this.ttlMs = ttlMs;
     this.maxEntries = maxEntries;
     this.now = now;
@@ -57,6 +58,18 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
 
   async release(key: string): Promise<void> {
     this.records.delete(key);
+  }
+
+  async deleteExpired(limit: number): Promise<number> {
+    let deleted = 0;
+    for (const [key, record] of this.records) {
+      if (deleted >= limit) break;
+      if (this.isExpired(record)) {
+        this.records.delete(key);
+        deleted += 1;
+      }
+    }
+    return deleted;
   }
 
   get size(): number {

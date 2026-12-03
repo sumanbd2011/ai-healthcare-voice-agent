@@ -66,7 +66,7 @@ How each step is executed (workflow, stop conditions, phase close): see `CLAUDE.
     - The existing chat tests pass.
   - **Doc:** `docs/phase-02/step-2.2.md`. **Prereq:** 2.1.
 
-- [ ] **2.3 Realtime tickets + webhook idempotency on SQL Server, expiry cleanup**
+- [x] **2.3 Realtime tickets + webhook idempotency on SQL Server, expiry cleanup**
   - **Goal:** one-time tickets and idempotency keys survive a restart and work across instances.
   - **Deliverables:**
     - `RealtimeTickets`:

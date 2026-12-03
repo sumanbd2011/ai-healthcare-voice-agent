@@ -14,7 +14,7 @@ type Database = import("../../src/infrastructure/database/database.types.js").Da
 
 const DOCTORS_MIGRATION = "2026_12_03_001_create_doctors";
 /** Every table the migrations create. */
-const ALL_TABLES = ["Doctors", "ChatRooms", "ChatRoomMembers", "ChatMessages"] as const;
+const ALL_TABLES = ["Doctors", "ChatRooms", "ChatRoomMembers", "ChatMessages", "RealtimeTickets", "IdempotencyKeys"] as const;
 
 describe("Migrations (VoiceAgentTest)", { skip: integrationSkip }, () => {
   let db: Kysely<Database>;
@@ -165,6 +165,48 @@ describe("Migrations (VoiceAgentTest)", { skip: integrationSkip }, () => {
     assert.deepEqual(
       keys.map(({ name, action }) => `${name} ${action}`),
       ["FK_ChatMessages_ChatRooms CASCADE", "FK_ChatRoomMembers_ChatRooms CASCADE"],
+    );
+  });
+
+  it("creates the ticket and idempotency tables: binary-collated keys, CHECK constraints, ExpiresAt indexes", async () => {
+    const { rows: keys } = await sql<{ name: string; collation: string | null }>`
+      SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) AS name, COLLATION_NAME AS collation
+      FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = N'dbo' AND COLUMN_NAME IN (N'TokenHash', N'UserId', N'IdempotencyKey')
+        AND TABLE_NAME IN (N'RealtimeTickets', N'IdempotencyKeys')
+      ORDER BY name
+    `.execute(db);
+    assert.deepEqual(
+      keys.map(({ name, collation }) => `${name} ${collation}`),
+      [
+        "IdempotencyKeys.IdempotencyKey Latin1_General_100_BIN2",
+        "RealtimeTickets.TokenHash Latin1_General_100_BIN2",
+        "RealtimeTickets.UserId Latin1_General_100_BIN2",
+      ],
+    );
+
+    const { rows: objects } = await sql<{ name: string }>`
+      SELECT name FROM sys.objects
+      WHERE parent_object_id IN (OBJECT_ID(N'dbo.RealtimeTickets'), OBJECT_ID(N'dbo.IdempotencyKeys')) AND type IN ('C', 'D', 'PK')
+      UNION ALL
+      SELECT name FROM sys.indexes
+      WHERE object_id IN (OBJECT_ID(N'dbo.RealtimeTickets'), OBJECT_ID(N'dbo.IdempotencyKeys')) AND is_primary_key = 0 AND name IS NOT NULL
+      ORDER BY name
+    `.execute(db);
+    assert.deepEqual(
+      objects.map(({ name }) => name),
+      [
+        "CK_IdempotencyKeys_Completed",
+        "CK_IdempotencyKeys_ExpiresAt",
+        "CK_IdempotencyKeys_State",
+        "CK_RealtimeTickets_AuthMethod",
+        "CK_RealtimeTickets_TokenHash",
+        "DF_RealtimeTickets_CreatedAt",
+        "IX_IdempotencyKeys_ExpiresAt",
+        "IX_RealtimeTickets_ExpiresAt",
+        "PK_IdempotencyKeys",
+        "PK_RealtimeTickets",
+      ],
     );
   });
 

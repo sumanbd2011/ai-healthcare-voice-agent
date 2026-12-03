@@ -18,11 +18,13 @@ import { SqlServerChatMessageRepository, SqlServerChatRoomRepository } from "./m
 import { InMemoryDoctorRepository, type DoctorRepository } from "./modules/doctors/doctor.repository.js";
 import { SqlServerDoctorRepository } from "./modules/doctors/doctor.sqlserver.repository.js";
 import { ConnectionManager } from "./modules/realtime/connection-manager.js";
+import { SqlServerRealtimeTicketStore } from "./modules/realtime/realtime-ticket.sqlserver.store.js";
 import { InMemoryRealtimeTicketStore, type RealtimeTicketStore } from "./modules/realtime/realtime-ticket.store.js";
 import { createDefaultWebhookHandlers, type WebhookHandlerRegistry } from "./modules/webhooks/webhook-handlers.js";
 import { createWebhookProviders, type WebhookProviderRegistry } from "./modules/webhooks/webhook-providers.js";
 import { createAuthProvider } from "./services/auth/auth-providers.js";
 import { InMemoryIdempotencyStore } from "./services/idempotency.service.js";
+import { SqlServerIdempotencyStore } from "./services/idempotency.sqlserver.store.js";
 
 /**
  * Everything with state or an external boundary, created in one place (composition root).
@@ -32,7 +34,9 @@ import { InMemoryIdempotencyStore } from "./services/idempotency.service.js";
 export interface AppDependencies {
   readonly doctorRepository: DoctorRepository;
   readonly authProvider: AuthProvider;
+  /** Stays in memory with every provider (per instance); Redis is the multi-instance plan. */
   readonly rateLimitStore: RateLimitStore;
+  /** Webhook event claims (SQL Server: dbo.IdempotencyKeys, shared by all instances). */
   readonly idempotencyStore: IdempotencyStore;
   readonly webhookProviders: WebhookProviderRegistry;
   readonly webhookHandlers: WebhookHandlerRegistry;
@@ -40,7 +44,7 @@ export interface AppDependencies {
   readonly connectionManager: ConnectionManager;
   readonly chatRoomRepository: ChatRoomRepository;
   readonly chatMessageRepository: ChatMessageRepository;
-  /** One-time WebSocket tickets (POST /api/v1/realtime/tickets → ?ticket=). */
+  /** One-time WebSocket tickets (POST /api/v1/realtime/tickets → ?ticket=). SQL Server: dbo.RealtimeTickets. */
   readonly realtimeTicketStore: RealtimeTicketStore;
   /** Which users have an open chat connection (this instance only). */
   readonly presenceTracker: PresenceTracker;
@@ -70,7 +74,9 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
       (database === null ? new InMemoryDoctorRepository() : new SqlServerDoctorRepository(database)),
     authProvider: overrides.authProvider ?? createAuthProvider(appConfig),
     rateLimitStore: overrides.rateLimitStore ?? new InMemoryRateLimitStore(),
-    idempotencyStore: overrides.idempotencyStore ?? new InMemoryIdempotencyStore(),
+    idempotencyStore:
+      overrides.idempotencyStore ??
+      (database === null ? new InMemoryIdempotencyStore() : new SqlServerIdempotencyStore(database)),
     webhookProviders: overrides.webhookProviders ?? createWebhookProviders(appConfig),
     webhookHandlers: overrides.webhookHandlers ?? createDefaultWebhookHandlers(),
     connectionManager: overrides.connectionManager ?? new ConnectionManager(),
@@ -80,7 +86,9 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
     chatMessageRepository:
       overrides.chatMessageRepository ??
       (database === null ? new InMemoryChatMessageRepository() : new SqlServerChatMessageRepository(database)),
-    realtimeTicketStore: overrides.realtimeTicketStore ?? new InMemoryRealtimeTicketStore(),
+    realtimeTicketStore:
+      overrides.realtimeTicketStore ??
+      (database === null ? new InMemoryRealtimeTicketStore() : new SqlServerRealtimeTicketStore(database)),
     presenceTracker: overrides.presenceTracker ?? new PresenceTracker(),
   };
 }
