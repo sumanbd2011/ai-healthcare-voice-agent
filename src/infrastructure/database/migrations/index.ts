@@ -3,6 +3,7 @@ import type { Migration } from "kysely/migration";
 import * as createDoctors from "./2026_12_03_001_create_doctors.js";
 import * as createChat from "./2026_12_03_002_create_chat.js";
 import * as createTicketsAndIdempotency from "./2026_12_03_003_create_tickets_and_idempotency.js";
+import * as createPatients from "./2026_12_03_004_create_patients.js";
 
 /**
  * Every migration, by name. Kysely runs them in alphabetical order of the name, which is
@@ -16,4 +17,5 @@ export const migrations: Readonly<Record<string, Migration>> = Object.freeze({
   "2026_12_03_001_create_doctors": createDoctors,
   "2026_12_03_002_create_chat": createChat,
   "2026_12_03_003_create_tickets_and_idempotency": createTicketsAndIdempotency,
+  "2026_12_03_004_create_patients": createPatients,
 });

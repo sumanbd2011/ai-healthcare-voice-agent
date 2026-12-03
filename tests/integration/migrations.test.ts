@@ -14,7 +14,16 @@ type Database = import("../../src/infrastructure/database/database.types.js").Da
 
 const DOCTORS_MIGRATION = "2026_12_03_001_create_doctors";
 /** Every table the migrations create. */
-const ALL_TABLES = ["Doctors", "ChatRooms", "ChatRoomMembers", "ChatMessages", "RealtimeTickets", "IdempotencyKeys"] as const;
+const ALL_TABLES = [
+  "Doctors",
+  "ChatRooms",
+  "ChatRoomMembers",
+  "ChatMessages",
+  "RealtimeTickets",
+  "IdempotencyKeys",
+  "Patients",
+  "PhiAccessLog",
+] as const;
 
 describe("Migrations (VoiceAgentTest)", { skip: integrationSkip }, () => {
   let db: Kysely<Database>;
@@ -208,6 +217,33 @@ describe("Migrations (VoiceAgentTest)", { skip: integrationSkip }, () => {
         "PK_RealtimeTickets",
       ],
     );
+  });
+
+  it("creates the patient tables: MRN sequence + default, phone index, one login per record, an FK-free audit log", async () => {
+    const { rows: sequences } = await sql<{ name: string; start: number }>`
+      SELECT name, CAST(start_value AS INT) AS start FROM sys.sequences WHERE name = N'PatientMrnSequence'
+    `.execute(db);
+    assert.deepEqual(sequences, [{ name: "PatientMrnSequence", start: 1 }]);
+
+    const { rows: defaults } = await sql<{ definition: string }>`
+      SELECT definition FROM sys.default_constraints WHERE name = N'DF_Patients_Mrn'
+    `.execute(db);
+    assert.match(defaults[0]?.definition ?? "", /NEXT VALUE FOR \[dbo\]\.\[PatientMrnSequence\]/i);
+
+    const { rows: indexes } = await sql<{ name: string; isUnique: boolean; filter: string | null }>`
+      SELECT name, is_unique AS isUnique, filter_definition AS filter FROM sys.indexes
+      WHERE object_id = OBJECT_ID(N'dbo.Patients') AND name LIKE N'_X[_]Patients[_]%' ORDER BY name
+    `.execute(db);
+    assert.deepEqual(indexes, [
+      { name: "IX_Patients_LastName_FirstName", isUnique: false, filter: null },
+      { name: "IX_Patients_Phone", isUnique: false, filter: null },
+      { name: "UX_Patients_UserId", isUnique: true, filter: "([UserId] IS NOT NULL)" },
+    ]);
+
+    const { rows: foreignKeys } = await sql<{ name: string }>`
+      SELECT name FROM sys.foreign_keys WHERE parent_object_id = OBJECT_ID(N'dbo.PhiAccessLog')
+    `.execute(db);
+    assert.deepEqual(foreignKeys, [], "the audit trail must outlive deleted patients");
   });
 
   it("migrating to latest again is a no-op", async () => {

@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from "express";
 
+import { ROLES } from "../../interfaces/auth.interface.js";
 import { authorize } from "../../middleware/auth.middleware.js";
 import { methodNotAllowed, requireJsonBody } from "../../middleware/http-semantics.middleware.js";
 import { validateRequest } from "../../middleware/validate-request.middleware.js";
@@ -21,7 +22,7 @@ export function createChatRouter(service: ChatService, authenticate: RequestHand
   const router = Router();
   const controller = createChatController(service);
 
-  router.use(authenticate, authorize("patient", "doctor", "admin"));
+  router.use(authenticate, authorize(...ROLES));
 
   router
     .route("/rooms")

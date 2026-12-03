@@ -9,6 +9,8 @@ import { ChatService } from "../modules/chat/chat.service.js";
 import { diagnosticsRouter } from "../modules/diagnostics/diagnostics.routes.js";
 import { createDoctorRouter } from "../modules/doctors/doctor.routes.js";
 import { DoctorService } from "../modules/doctors/doctor.service.js";
+import { createPatientRouter } from "../modules/patients/patient.routes.js";
+import { PatientService } from "../modules/patients/patient.service.js";
 import { createRealtimeTicketRouter } from "../modules/realtime/realtime-ticket.routes.js";
 import { createRealtimeDiagnosticsRouter } from "../modules/realtime/realtime.diagnostics.routes.js";
 import { createReadinessService } from "../services/readiness.service.js";
@@ -33,6 +35,7 @@ export function createApiRouter(
     createHealthRouter(createReadinessService(deps.healthChecks, { includeReasons: !appConfig.isProduction })),
   );
   apiRouter.use("/doctors", createDoctorRouter(new DoctorService(deps.doctorRepository), authenticate));
+  apiRouter.use("/patients", createPatientRouter(new PatientService(deps.patientRepository, deps.phiAccessLog), authenticate));
   apiRouter.use(
     "/chat",
     createChatRouter(new ChatService(deps.chatRoomRepository, deps.chatMessageRepository), authenticate),

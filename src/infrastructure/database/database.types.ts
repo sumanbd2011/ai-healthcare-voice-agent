@@ -96,6 +96,38 @@ export interface IdempotencyKeysTable {
   ExpiresAt: Date;
 }
 
+/** dbo.Patients (migration 004). Every column except the keys and timestamps is PHI. */
+export interface PatientsTable {
+  Id: Generated<string>;
+  /** DEFAULT: "MRN-" + FORMAT(NEXT VALUE FOR dbo.PatientMrnSequence, 'D6'). Never written by the app. */
+  Mrn: ColumnType<string, never, never>;
+  FirstName: string;
+  LastName: string;
+  /** DATE: read as a Date at UTC midnight, written as "YYYY-MM-DD". */
+  DateOfBirth: ColumnType<Date, string, string>;
+  Phone: string;
+  Email: string | null;
+  PreferredLanguage: string;
+  UserId: string | null;
+  CreatedAt: Generated<Date>;
+  UpdatedAt: Generated<Date>;
+  RowVersion: ColumnType<Buffer, never, never>;
+}
+
+/** dbo.PhiAccessLog (migration 004). Append-only. */
+export interface PhiAccessLogTable {
+  /** BIGINT IDENTITY: tedious returns BIGINT as a string. */
+  Id: ColumnType<string, never, never>;
+  PatientId: string;
+  Field: string;
+  Action: string;
+  ActorId: string;
+  /** Comma-separated roles. */
+  ActorRoles: string;
+  RequestId: string | null;
+  AccessedAt: Date;
+}
+
 /** Every table Kysely knows about. Add a property per table as migrations create them. */
 export interface Database {
   Doctors: DoctorsTable;
@@ -104,4 +136,6 @@ export interface Database {
   ChatMessages: ChatMessagesTable;
   RealtimeTickets: RealtimeTicketsTable;
   IdempotencyKeys: IdempotencyKeysTable;
+  Patients: PatientsTable;
+  PhiAccessLog: PhiAccessLogTable;
 }

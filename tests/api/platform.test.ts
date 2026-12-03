@@ -140,6 +140,12 @@ describe("API docs (development)", () => {
       "/chat/rooms/{id}/messages",
       "/doctors",
       "/doctors/{id}",
+      "/patients",
+      "/patients/lookup",
+      "/patients/me",
+      "/patients/{id}",
+      "/patients/{id}/access-log",
+      "/patients/{id}/reveal",
       "/realtime/tickets",
       "/webhooks/{provider}",
     ]);
@@ -154,6 +160,10 @@ describe("API docs (development)", () => {
       "CreateChatRoomRequest",
       "ChatRoomResponse",
       "ChatHistoryResponse",
+      "CreatePatientRequest",
+      "PatientResponse",
+      "PatientFieldRevealResponse",
+      "PhiAccessEntry",
     ]) {
       assert.ok(schemas[name], name);
     }

@@ -17,6 +17,13 @@ import {
 import { SqlServerChatMessageRepository, SqlServerChatRoomRepository } from "./modules/chat/chat.sqlserver.repository.js";
 import { InMemoryDoctorRepository, type DoctorRepository } from "./modules/doctors/doctor.repository.js";
 import { SqlServerDoctorRepository } from "./modules/doctors/doctor.sqlserver.repository.js";
+import {
+  InMemoryPatientRepository,
+  InMemoryPhiAccessLogRepository,
+  type PatientRepository,
+  type PhiAccessLogRepository,
+} from "./modules/patients/patient.repository.js";
+import { SqlServerPatientRepository, SqlServerPhiAccessLogRepository } from "./modules/patients/patient.sqlserver.repository.js";
 import { ConnectionManager } from "./modules/realtime/connection-manager.js";
 import { SqlServerRealtimeTicketStore } from "./modules/realtime/realtime-ticket.sqlserver.store.js";
 import { InMemoryRealtimeTicketStore, type RealtimeTicketStore } from "./modules/realtime/realtime-ticket.store.js";
@@ -33,6 +40,10 @@ import { SqlServerIdempotencyStore } from "./services/idempotency.sqlserver.stor
  */
 export interface AppDependencies {
   readonly doctorRepository: DoctorRepository;
+  /** Patient records (PHI). */
+  readonly patientRepository: PatientRepository;
+  /** Append-only audit of PHI reveals. */
+  readonly phiAccessLog: PhiAccessLogRepository;
   readonly authProvider: AuthProvider;
   /** Stays in memory with every provider (per instance); Redis is the multi-instance plan. */
   readonly rateLimitStore: RateLimitStore;
@@ -72,6 +83,12 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
     doctorRepository:
       overrides.doctorRepository ??
       (database === null ? new InMemoryDoctorRepository() : new SqlServerDoctorRepository(database)),
+    patientRepository:
+      overrides.patientRepository ??
+      (database === null ? new InMemoryPatientRepository() : new SqlServerPatientRepository(database)),
+    phiAccessLog:
+      overrides.phiAccessLog ??
+      (database === null ? new InMemoryPhiAccessLogRepository() : new SqlServerPhiAccessLogRepository(database)),
     authProvider: overrides.authProvider ?? createAuthProvider(appConfig),
     rateLimitStore: overrides.rateLimitStore ?? new InMemoryRateLimitStore(),
     idempotencyStore:

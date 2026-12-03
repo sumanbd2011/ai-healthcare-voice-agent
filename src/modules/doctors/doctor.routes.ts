@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from "express";
 
+import { ROLES } from "../../interfaces/auth.interface.js";
 import { authorize } from "../../middleware/auth.middleware.js";
 import { methodNotAllowed, requireJsonBody } from "../../middleware/http-semantics.middleware.js";
 import { validateRequest } from "../../middleware/validate-request.middleware.js";
@@ -19,9 +20,9 @@ import {
  * Every route runs: authenticate → authorize(roles) → [requireJsonBody] → validateRequest → controller
  *
  *   Method  Path   Roles                    Success
- *   GET     /      patient, doctor, admin   200 + pagination
+ *   GET     /      any role                 200 + pagination
  *   POST    /      admin                    201 + Location
- *   GET     /:id   patient, doctor, admin   200
+ *   GET     /:id   any role                 200
  *   PUT     /:id   admin                    200
  *   PATCH   /:id   admin, doctor (own)      200
  *   DELETE  /:id   admin                    204
@@ -29,7 +30,7 @@ import {
 export function createDoctorRouter(service: DoctorService, authenticate: RequestHandler): Router {
   const router = Router();
   const controller = createDoctorController(service);
-  const anyRole = authorize("patient", "doctor", "admin");
+  const anyRole = authorize(...ROLES);
   const adminOnly = authorize("admin");
 
   router.use(authenticate);

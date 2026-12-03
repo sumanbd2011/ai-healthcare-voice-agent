@@ -81,7 +81,7 @@ How each step is executed (workflow, stop conditions, phase close): see `CLAUDE.
     - Cleanup is tested with fake time.
   - **Doc:** `docs/phase-02/step-2.3.md`. **Prereq:** 2.1.
 
-- [ ] **2.4 Patients**
+- [x] **2.4 Patients**
   - **Goal:** patient records that receptionists and the voice agent can look up, with PHI protected.
   - **Deliverables:**
     - Patient fields:

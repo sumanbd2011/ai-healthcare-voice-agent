@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { nextVersion } from "../../repositories/memory-version.js";
 import { DuplicateKeyError, VersionMismatchError } from "../../repositories/repository-errors.js";
 import type { SortOrder } from "../../utils/common-schemas.js";
 import { paginateArray, type PageResult } from "../../utils/pagination.js";
@@ -48,13 +49,6 @@ function compareBy(field: DoctorSortField, a: DoctorEntity, b: DoctorEntity): nu
   return typeof left === "number" && typeof right === "number"
     ? left - right
     : collator.compare(String(left), String(right));
-}
-
-/** Same shape as SQL Server's ROWVERSION (8 bytes as hex) and, like it, unique per process. */
-let lastVersion = 0n;
-function nextVersion(): string {
-  lastVersion += 1n;
-  return lastVersion.toString(16).toUpperCase().padStart(16, "0");
 }
 
 const sameText = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();

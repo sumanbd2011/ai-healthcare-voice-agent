@@ -3,6 +3,7 @@ import { Router, type RequestHandler } from "express";
 import { REALTIME_PATH } from "../../constants/app.js";
 import { HTTP_STATUS } from "../../constants/http-status.js";
 import type { AppConfig } from "../../interfaces/app-config.interface.js";
+import { ROLES } from "../../interfaces/auth.interface.js";
 import { authorize } from "../../middleware/auth.middleware.js";
 import { methodNotAllowed } from "../../middleware/http-semantics.middleware.js";
 import { sendSuccess } from "../../utils/api-response.js";
@@ -28,7 +29,7 @@ export function createRealtimeTicketRouter(
 
   router
     .route("/")
-    .post(authenticate, authorize("patient", "doctor", "admin"), async (req, res) => {
+    .post(authenticate, authorize(...ROLES), async (req, res) => {
       if (req.auth === undefined) throw AppError.unauthorized();
       const { ticket, expiresAt } = await store.issue(req.auth, ttlMs);
       logger.info("Realtime ticket issued", { userId: req.auth.id, ttlMs }); // never the ticket itself

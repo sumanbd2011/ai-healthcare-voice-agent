@@ -1,7 +1,10 @@
 import type { IncomingHttpHeaders } from "node:http";
 
-/** Roles in the healthcare domain. One user may hold several. */
-export const ROLES = ["patient", "doctor", "admin"] as const;
+/**
+ * Roles in the healthcare domain. One user may hold several.
+ * staff = receptionist: manages patients and bookings, but is not an administrator.
+ */
+export const ROLES = ["patient", "doctor", "staff", "admin"] as const;
 
 export type Role = (typeof ROLES)[number];
 

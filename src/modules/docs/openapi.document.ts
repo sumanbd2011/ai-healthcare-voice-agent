@@ -25,6 +25,18 @@ import {
   patchDoctorBodySchema,
   replaceDoctorBodySchema,
 } from "../doctors/doctor.schemas.js";
+import { MAX_LOOKUP_RESULTS, MAX_PATIENT_PAGE_SIZE } from "../patients/patient.constants.js";
+import {
+  accessLogQuerySchema,
+  createPatientBodySchema,
+  listPatientsQuerySchema,
+  lookupPatientsQuerySchema,
+  patchPatientBodySchema,
+  patientResponseSchema,
+  phiAccessEntryResponseSchema,
+  revealBodySchema,
+  revealResponseSchema,
+} from "../patients/patient.schemas.js";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../webhooks/hmac-signature.verifier.js";
 import { internalWebhookEventSchema, webhookRequest, webhookResultSchema } from "../webhooks/webhook.schemas.js";
 
@@ -46,6 +58,12 @@ const componentSchemas = [
   chatRoomResponseSchema,
   chatMessageResponseSchema,
   chatHistoryResponseSchema,
+  createPatientBodySchema,
+  patchPatientBodySchema,
+  patientResponseSchema,
+  revealBodySchema,
+  revealResponseSchema,
+  phiAccessEntryResponseSchema,
 ] as const;
 
 // "input" = what clients SEND (fields with defaults become optional).
@@ -183,6 +201,15 @@ const singleDoctorResponse = (description: string) => ({
   content: json(successEnvelope(ref(doctorResponseSchema))),
 });
 const ifMatchParameter = { $ref: "#/components/parameters/IfMatch" };
+const singlePatientResponse = (description: string) => ({
+  description,
+  headers: { ETag: { $ref: "#/components/headers/ETag" } },
+  content: json(successEnvelope(ref(patientResponseSchema))),
+});
+const paginatedOf = (schema: z.ZodType, description: string) => ({
+  description,
+  content: json(successEnvelope({ type: "array", items: ref(schema) }, { pagination: { $ref: "#/components/schemas/Pagination" } })),
+});
 
 export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
   const schemas: Record<string, JsonSchema> = {
@@ -216,6 +243,12 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
     servers: [{ url: API_PREFIX }],
     tags: [
       { name: "Doctors", description: "Doctor directory. Writes support optimistic concurrency (ETag / If-Match)." },
+      {
+        name: "Patients",
+        description:
+          "Patient records (PHI). dateOfBirth, phone and email are MASKED in every response; reveal one field at a time " +
+          "with POST /patients/{id}/reveal, which is audited. Responses are Cache-Control: no-store.",
+      },
       { name: "Webhooks", description: "Signed machine-to-machine callbacks" },
       { name: "Chat", description: "Rooms and message history (live messages use the WebSocket)" },
       { name: "Realtime", description: "WebSocket authentication for browsers" },
@@ -320,6 +353,151 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
             403: errorRef("Forbidden"),
             404: errorRef("NotFound"),
             412: errorRef("PreconditionFailed"),
+          },
+        },
+      },
+      "/patients": {
+        get: {
+          tags: ["Patients"],
+          summary: "List or search patients (masked, paginated)",
+          description: `Staff and admin. pageSize is capped at ${MAX_PATIENT_PAGE_SIZE}.`,
+          security: doctorSecurity,
+          parameters: parametersFrom(listPatientsQuerySchema, "query"),
+          responses: {
+            200: paginatedOf(patientResponseSchema, "One page of patients (masked)"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            422: errorRef("ValidationError"),
+          },
+        },
+        post: {
+          tags: ["Patients"],
+          summary: "Register a patient",
+          description: "Staff and admin. The MRN is generated (MRN-000001, ...). Returns 201 with Location and ETag.",
+          security: doctorSecurity,
+          requestBody: { required: true, content: json(ref(createPatientBodySchema)) },
+          responses: {
+            201: singlePatientResponse("Created (masked)"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            409: errorRef("Conflict"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/patients/lookup": {
+        get: {
+          tags: ["Patients"],
+          summary: "Caller lookup by phone",
+          description: `Staff and admin. Every patient with exactly this E.164 number (families share phones), at most ${MAX_LOOKUP_RESULTS}, masked.`,
+          security: doctorSecurity,
+          parameters: parametersFrom(lookupPatientsQuerySchema, "query"),
+          responses: {
+            200: { description: "Matches (possibly none)", content: json(successEnvelope({ type: "array", items: ref(patientResponseSchema) })) },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/patients/me": {
+        get: {
+          tags: ["Patients"],
+          summary: "My own patient record",
+          description: "Patients only: the record linked to the caller's login (userId). 404 if none is linked.",
+          security: doctorSecurity,
+          responses: {
+            200: singlePatientResponse("The caller's record (masked)"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+          },
+        },
+      },
+      "/patients/{id}": {
+        parameters: idParameters,
+        get: {
+          tags: ["Patients"],
+          summary: "Get a patient (masked)",
+          description: "Staff and admin: any record (404 if missing). Patients: only their own; anything else is 403, whether or not it exists.",
+          security: doctorSecurity,
+          responses: {
+            200: singlePatientResponse("The patient (masked)"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            422: errorRef("ValidationError"),
+          },
+        },
+        patch: {
+          tags: ["Patients"],
+          summary: "Update a patient",
+          description: "Staff and admin. The MRN can't be changed. Send If-Match to avoid overwriting someone else's change.",
+          security: doctorSecurity,
+          parameters: [ifMatchParameter],
+          requestBody: { required: true, content: json(ref(patchPatientBodySchema)) },
+          responses: {
+            200: singlePatientResponse("Updated (masked)"),
+            400: errorRef("BadRequest"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            409: errorRef("Conflict"),
+            412: errorRef("PreconditionFailed"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+        delete: {
+          tags: ["Patients"],
+          summary: "Delete a patient",
+          description: "Admin only. The PHI access log of the record is kept.",
+          security: doctorSecurity,
+          parameters: [ifMatchParameter],
+          responses: {
+            204: { description: "Deleted (no body)" },
+            400: errorRef("BadRequest"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            412: errorRef("PreconditionFailed"),
+          },
+        },
+      },
+      "/patients/{id}/reveal": {
+        parameters: idParameters,
+        post: {
+          tags: ["Patients"],
+          summary: "Reveal one PHI field (audited)",
+          description:
+            "Staff and admin, or the patient for their own record. Records who revealed which field and when (never the value) " +
+            "BEFORE answering; if that record can't be written, nothing is revealed (500). Do not store or log the value.",
+          security: doctorSecurity,
+          requestBody: { required: true, content: json(ref(revealBodySchema)) },
+          responses: {
+            200: { description: "The real value", content: json(successEnvelope(ref(revealResponseSchema))) },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/patients/{id}/access-log": {
+        parameters: idParameters,
+        get: {
+          tags: ["Patients"],
+          summary: "PHI access history of a record (newest first)",
+          description: "Admin only. Kept after the record is deleted.",
+          security: doctorSecurity,
+          parameters: parametersFrom(accessLogQuerySchema, "query"),
+          responses: {
+            200: paginatedOf(phiAccessEntryResponseSchema, "One page of access entries"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            422: errorRef("ValidationError"),
           },
         },
       },
