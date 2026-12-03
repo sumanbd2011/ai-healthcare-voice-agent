@@ -14,6 +14,7 @@ import {
   type ChatMessageRepository,
   type ChatRoomRepository,
 } from "./modules/chat/chat.repository.js";
+import { SqlServerChatMessageRepository, SqlServerChatRoomRepository } from "./modules/chat/chat.sqlserver.repository.js";
 import { InMemoryDoctorRepository, type DoctorRepository } from "./modules/doctors/doctor.repository.js";
 import { SqlServerDoctorRepository } from "./modules/doctors/doctor.sqlserver.repository.js";
 import { ConnectionManager } from "./modules/realtime/connection-manager.js";
@@ -73,8 +74,12 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
     webhookProviders: overrides.webhookProviders ?? createWebhookProviders(appConfig),
     webhookHandlers: overrides.webhookHandlers ?? createDefaultWebhookHandlers(),
     connectionManager: overrides.connectionManager ?? new ConnectionManager(),
-    chatRoomRepository: overrides.chatRoomRepository ?? new InMemoryChatRoomRepository(),
-    chatMessageRepository: overrides.chatMessageRepository ?? new InMemoryChatMessageRepository(),
+    chatRoomRepository:
+      overrides.chatRoomRepository ??
+      (database === null ? new InMemoryChatRoomRepository() : new SqlServerChatRoomRepository(database)),
+    chatMessageRepository:
+      overrides.chatMessageRepository ??
+      (database === null ? new InMemoryChatMessageRepository() : new SqlServerChatMessageRepository(database)),
     realtimeTicketStore: overrides.realtimeTicketStore ?? new InMemoryRealtimeTicketStore(),
     presenceTracker: overrides.presenceTracker ?? new PresenceTracker(),
   };

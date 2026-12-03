@@ -13,7 +13,8 @@ const messageId = z
   .regex(/^[A-Za-z0-9_.:-]{1,64}$/, "id must be 1-64 letters, digits or _ . : -")
   .optional();
 
-const roomId = z.uuid({ message: "roomId must be a valid UUID" });
+// z.guid(), not z.uuid(): SQL Server room IDs (NEWSEQUENTIALID) have no RFC version digit.
+const roomId = z.guid({ message: "roomId must be a valid UUID" });
 
 // ---------------------------------------------------------------------------
 // Client → server

@@ -36,7 +36,46 @@ export interface DoctorsTable {
   RowVersion: ColumnType<Buffer, never, never>;
 }
 
+/** dbo.ChatRooms, created by migration 2026_12_03_002_create_chat. */
+export interface ChatRoomsTable {
+  Id: Generated<string>;
+  Name: string;
+  /** 'direct' | 'group' (CK_ChatRooms_Type). */
+  Type: string;
+  /** Binary collation: user IDs are case-sensitive. */
+  CreatedBy: string;
+  CreatedAt: Date;
+  /** The room's message counter; only the message repository changes it. */
+  LastSequence: Generated<number>;
+  /** "smaller|larger" member ID for direct rooms, NULL for groups (UX_ChatRooms_DirectKey). */
+  DirectKey: string | null;
+}
+
+/** dbo.ChatRoomMembers: one row per member. PK (RoomId, UserId). */
+export interface ChatRoomMembersTable {
+  RoomId: string;
+  UserId: string;
+  /** Join order, so memberIds keep their order. */
+  Ordinal: number;
+  AddedAt: Generated<Date>;
+}
+
+/** dbo.ChatMessages. PK (RoomId, Sequence); UNIQUE (RoomId, SenderId, ClientMessageId). */
+export interface ChatMessagesTable {
+  RoomId: string;
+  Sequence: number;
+  Id: Generated<string>;
+  SenderId: string;
+  ClientMessageId: string;
+  /** May contain PHI. Never log it. */
+  Text: string;
+  CreatedAt: Date;
+}
+
 /** Every table Kysely knows about. Add a property per table as migrations create them. */
 export interface Database {
   Doctors: DoctorsTable;
+  ChatRooms: ChatRoomsTable;
+  ChatRoomMembers: ChatRoomMembersTable;
+  ChatMessages: ChatMessagesTable;
 }

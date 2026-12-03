@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
 import { sql, type Kysely } from "kysely";
-import type { Migrator } from "kysely/migration";
+import { NO_MIGRATIONS, type Migrator } from "kysely/migration";
 
 import { integrationSkip, loadIntegrationConfig } from "../helpers/integration.js";
 
@@ -13,6 +13,8 @@ const { migrations } = await import("../../src/infrastructure/database/migration
 type Database = import("../../src/infrastructure/database/database.types.js").Database;
 
 const DOCTORS_MIGRATION = "2026_12_03_001_create_doctors";
+/** Every table the migrations create. */
+const ALL_TABLES = ["Doctors", "ChatRooms", "ChatRoomMembers", "ChatMessages"] as const;
 
 describe("Migrations (VoiceAgentTest)", { skip: integrationSkip }, () => {
   let db: Kysely<Database>;
@@ -109,24 +111,61 @@ describe("Migrations (VoiceAgentTest)", { skip: integrationSkip }, () => {
     );
   });
 
-  it("is reversible: down drops the table, up recreates it (up → down → up)", async () => {
-    const down = await migrator.migrateDown();
+  it("is reversible: every migration rolls back (newest first) and re-applies (up → down → up)", async () => {
+    const names = Object.keys(migrations);
+    const down = await migrator.migrateTo(NO_MIGRATIONS);
     assert.equal(down.error, undefined);
     assert.deepEqual(
       down.results?.map(({ migrationName, direction, status }) => `${direction} ${migrationName} ${status}`),
-      [`Down ${DOCTORS_MIGRATION} Success`],
+      [...names].reverse().map((name) => `Down ${name} Success`),
     );
-    assert.equal(await tableExists("Doctors"), false);
+    for (const table of ALL_TABLES) assert.equal(await tableExists(table), false, `${table} dropped`);
     const afterDown = await migrator.getMigrations();
     assert.equal(afterDown.find((migration) => migration.name === DOCTORS_MIGRATION)?.executedAt, undefined);
+    assert.ok(afterDown.every((migration) => migration.executedAt === undefined));
 
     const up = await migrator.migrateToLatest();
     assert.equal(up.error, undefined);
     assert.deepEqual(
       up.results?.map(({ migrationName, direction, status }) => `${direction} ${migrationName} ${status}`),
-      [`Up ${DOCTORS_MIGRATION} Success`],
+      names.map((name) => `Up ${name} Success`),
     );
-    assert.equal(await tableExists("Doctors"), true);
+    for (const table of ALL_TABLES) assert.equal(await tableExists(table), true, `${table} recreated`);
+  });
+
+  it("creates the chat tables with case-sensitive ID columns, the direct-room filtered index and cascading keys", async () => {
+    const { rows: collations } = await sql<{ name: string; collation: string | null }>`
+      SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) AS name, COLLATION_NAME AS collation
+      FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = N'dbo' AND COLUMN_NAME IN (N'CreatedBy', N'DirectKey', N'UserId', N'SenderId', N'ClientMessageId')
+        AND TABLE_NAME LIKE N'Chat%'
+      ORDER BY name
+    `.execute(db);
+    assert.deepEqual(
+      collations.map(({ name, collation }) => `${name} ${collation}`),
+      [
+        "ChatMessages.ClientMessageId Latin1_General_100_BIN2",
+        "ChatMessages.SenderId Latin1_General_100_BIN2",
+        "ChatRoomMembers.UserId Latin1_General_100_BIN2",
+        "ChatRooms.CreatedBy Latin1_General_100_BIN2",
+        "ChatRooms.DirectKey Latin1_General_100_BIN2",
+      ],
+    );
+
+    const { rows: filtered } = await sql<{ name: string; isUnique: boolean; filter: string | null }>`
+      SELECT name, is_unique AS isUnique, filter_definition AS filter
+      FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.ChatRooms') AND has_filter = 1
+    `.execute(db);
+    assert.deepEqual(filtered, [{ name: "UX_ChatRooms_DirectKey", isUnique: true, filter: "([DirectKey] IS NOT NULL)" }]);
+
+    const { rows: keys } = await sql<{ name: string; action: string }>`
+      SELECT name, delete_referential_action_desc AS action FROM sys.foreign_keys
+      WHERE referenced_object_id = OBJECT_ID(N'dbo.ChatRooms') ORDER BY name
+    `.execute(db);
+    assert.deepEqual(
+      keys.map(({ name, action }) => `${name} ${action}`),
+      ["FK_ChatMessages_ChatRooms CASCADE", "FK_ChatRoomMembers_ChatRooms CASCADE"],
+    );
   });
 
   it("migrating to latest again is a no-op", async () => {

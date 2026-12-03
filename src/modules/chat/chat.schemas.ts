@@ -82,7 +82,7 @@ export const historyQuerySchema = z
 
 export const chatRoomResponseSchema = z
   .object({
-    id: z.uuid(),
+    id: z.guid(),
     name: z.string(),
     type: z.enum(ROOM_TYPES),
     memberIds: z.array(z.string()),
@@ -94,8 +94,8 @@ export const chatRoomResponseSchema = z
 
 export const chatMessageResponseSchema = z
   .object({
-    id: z.uuid(),
-    roomId: z.uuid(),
+    id: z.guid(),
+    roomId: z.guid(),
     senderId: z.string(),
     clientMessageId: z.string(),
     sequence: z.int(),

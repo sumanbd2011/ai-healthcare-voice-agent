@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import type { Repository } from "../../interfaces/repository.interface.js";
+import type { CreateInput } from "../../interfaces/repository.interface.js";
 import { InMemoryRepository } from "../../repositories/in-memory.repository.js";
+import { DuplicateKeyError } from "../../repositories/repository-errors.js";
 import { paginateArray, type PageRequest, type PageResult } from "../../utils/pagination.js";
 import type { ChatMessageEntity, ChatRoomEntity } from "./chat.entity.js";
 
@@ -9,8 +10,24 @@ import type { ChatMessageEntity, ChatRoomEntity } from "./chat.entity.js";
 // Rooms
 // ---------------------------------------------------------------------------
 
-/** Data-access contract for rooms. The service depends on this, never on the in-memory class. */
-export interface ChatRoomRepository extends Repository<ChatRoomEntity> {
+export type NewChatRoom = CreateInput<ChatRoomEntity>;
+
+/**
+ * The unique key of a direct room: its two member IDs, sorted, joined by "|" (user IDs can't
+ * contain "|"). The same in memory and in SQL Server (ChatRooms.DirectKey + a filtered unique index).
+ */
+export function directRoomKey(memberIds: readonly string[]): string {
+  return [...memberIds].sort().join("|");
+}
+
+/**
+ * Data-access contract for rooms. The service depends on this, never on an implementation;
+ * tests/contracts/chat-repository.contract.ts proves memory and SQL Server behave the same.
+ * User IDs are case-sensitive. A second direct room for the same pair → DuplicateKeyError("members").
+ */
+export interface ChatRoomRepository {
+  findById(id: string): Promise<ChatRoomEntity | undefined>;
+  create(input: NewChatRoom): Promise<ChatRoomEntity>;
   /** The member's rooms, newest first. SQL: JOIN ChatRoomMembers ... ORDER BY CreatedAt DESC OFFSET/FETCH. */
   findPageForMember(userId: string, page: PageRequest): Promise<PageResult<ChatRoomEntity>>;
   findAllForMember(userId: string): Promise<ChatRoomEntity[]>;
@@ -20,22 +37,35 @@ export interface ChatRoomRepository extends Repository<ChatRoomEntity> {
 }
 
 export class InMemoryChatRoomRepository extends InMemoryRepository<ChatRoomEntity> implements ChatRoomRepository {
-  async findPageForMember(userId: string, page: PageRequest): Promise<PageResult<ChatRoomEntity>> {
-    const rooms = (await this.findAllForMember(userId)).sort(
-      // Tie-break on id so pages never overlap or skip rooms.
-      (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id),
-    );
-    return paginateArray(rooms, page);
+  override async findById(id: string): Promise<ChatRoomEntity | undefined> {
+    return super.findById(id.toLowerCase());
   }
 
+  override create(input: NewChatRoom): Promise<ChatRoomEntity> {
+    // Checked and inserted without an `await` in between: the in-memory twin of UX_ChatRooms_DirectKey.
+    if (input.type === "direct") {
+      const key = directRoomKey(input.memberIds);
+      for (const room of this.snapshot()) {
+        if (room.type === "direct" && directRoomKey(room.memberIds) === key) return Promise.reject(new DuplicateKeyError("members"));
+      }
+    }
+    return super.create(input);
+  }
+
+  async findPageForMember(userId: string, page: PageRequest): Promise<PageResult<ChatRoomEntity>> {
+    return paginateArray(await this.findAllForMember(userId), page);
+  }
+
+  /** Newest first; tie-break on id so pages never overlap or skip rooms. */
   async findAllForMember(userId: string): Promise<ChatRoomEntity[]> {
-    return (await this.findAll()).filter((room) => room.memberIds.includes(userId));
+    return (await this.findAll())
+      .filter((room) => room.memberIds.includes(userId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
   }
 
   async findDirectRoom(userA: string, userB: string): Promise<ChatRoomEntity | undefined> {
-    return (await this.findAll()).find(
-      (room) => room.type === "direct" && room.memberIds.includes(userA) && room.memberIds.includes(userB),
-    );
+    const key = directRoomKey([userA, userB]);
+    return (await this.findAll()).find((room) => room.type === "direct" && directRoomKey(room.memberIds) === key);
   }
 
   private writes: Promise<unknown> = Promise.resolve();
@@ -46,7 +76,7 @@ export class InMemoryChatRoomRepository extends InMemoryRepository<ChatRoomEntit
     const result = this.writes.then(async () => {
       const room = await this.findById(roomId);
       if (room === undefined) return undefined;
-      return this.update(roomId, { memberIds: [...new Set([...room.memberIds, ...userIds])] });
+      return this.update(room.id, { memberIds: [...new Set([...room.memberIds, ...userIds])] });
     });
     this.writes = result.catch(() => undefined);
     return result;
@@ -81,8 +111,10 @@ export interface ChatMessageRepository {
   lastSequence(roomId: string): Promise<number>;
 }
 
+// Room IDs are GUIDs and compare case-insensitively (as in SQL Server); sender and client IDs are case-sensitive.
+const roomKey = (roomId: string): string => roomId.toLowerCase();
 const idempotencyKey = (roomId: string, senderId: string, clientMessageId: string) =>
-  `${roomId}\u0000${senderId}\u0000${clientMessageId}`;
+  `${roomKey(roomId)}\u0000${senderId}\u0000${clientMessageId}`;
 
 export class InMemoryChatMessageRepository implements ChatMessageRepository {
   /** Per room, in sequence order. */
@@ -95,14 +127,16 @@ export class InMemoryChatMessageRepository implements ChatMessageRepository {
     const existing = this.byIdempotencyKey.get(key);
     if (existing !== undefined) return { message: structuredClone(existing), created: false };
 
-    const messages = this.byRoom.get(input.roomId) ?? [];
+    const roomId = roomKey(input.roomId);
+    const messages = this.byRoom.get(roomId) ?? [];
     const message: ChatMessageEntity = {
       ...structuredClone(input),
+      roomId,
       id: randomUUID(),
       sequence: (messages.at(-1)?.sequence ?? 0) + 1,
     };
     messages.push(message);
-    this.byRoom.set(input.roomId, messages);
+    this.byRoom.set(roomId, messages);
     this.byIdempotencyKey.set(key, message);
     return { message: structuredClone(message), created: true };
   }
@@ -113,17 +147,17 @@ export class InMemoryChatMessageRepository implements ChatMessageRepository {
   }
 
   async findAfter(roomId: string, afterSequence: number, limit: number): Promise<ChatMessageEntity[]> {
-    const messages = this.byRoom.get(roomId) ?? [];
+    const messages = this.byRoom.get(roomKey(roomId)) ?? [];
     return structuredClone(messages.filter((m) => m.sequence > afterSequence).slice(0, limit));
   }
 
   async findBefore(roomId: string, beforeSequence: number | undefined, limit: number): Promise<ChatMessageEntity[]> {
-    const messages = this.byRoom.get(roomId) ?? [];
+    const messages = this.byRoom.get(roomKey(roomId)) ?? [];
     const older = beforeSequence === undefined ? messages : messages.filter((m) => m.sequence < beforeSequence);
     return structuredClone(older.slice(Math.max(0, older.length - limit)));
   }
 
   async lastSequence(roomId: string): Promise<number> {
-    return this.byRoom.get(roomId)?.at(-1)?.sequence ?? 0;
+    return this.byRoom.get(roomKey(roomId))?.at(-1)?.sequence ?? 0;
   }
 }

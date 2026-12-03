@@ -1,9 +1,9 @@
 import type { Insertable, Kysely, Selectable, Updateable } from "kysely";
 
-import { DatabaseQueryError, getUniqueViolation } from "../../infrastructure/database/database-errors.js";
+import { runQuery } from "../../infrastructure/database/database-errors.js";
 import type { Database, DoctorsTable } from "../../infrastructure/database/database.types.js";
 import { escapeLikePattern, fromRowVersion, isGuid, toRowVersions } from "../../infrastructure/database/query-helpers.js";
-import { DuplicateKeyError, VersionMismatchError } from "../../repositories/repository-errors.js";
+import { VersionMismatchError } from "../../repositories/repository-errors.js";
 import { pageOffset, type PageResult } from "../../utils/pagination.js";
 import { SPECIALIZATIONS, type DoctorSortField, type Specialization } from "./doctor.constants.js";
 import type { DoctorEntity } from "./doctor.entity.js";
@@ -208,14 +208,7 @@ export class SqlServerDoctorRepository implements DoctorRepository {
   }
 
   /** Runs a query and translates driver errors: duplicate keys → DuplicateKeyError, anything else → a log-safe error. */
-  private async run<T>(query: () => Promise<T>): Promise<T> {
-    try {
-      return await query();
-    } catch (error) {
-      const constraint = getUniqueViolation(error);
-      const field = constraint === undefined ? undefined : UNIQUE_CONSTRAINT_FIELDS[constraint];
-      if (field !== undefined) throw new DuplicateKeyError(field);
-      throw new DatabaseQueryError(error);
-    }
+  private run<T>(query: () => Promise<T>): Promise<T> {
+    return runQuery(query, UNIQUE_CONSTRAINT_FIELDS);
   }
 }

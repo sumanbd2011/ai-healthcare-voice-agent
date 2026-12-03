@@ -49,7 +49,7 @@ How each step is executed (workflow, stop conditions, phase close): see `CLAUDE.
     - The 409, 412 and literal-`%` search tests pass.
   - **Doc:** `docs/phase-02/step-2.1.md`. **Prereq:** the baseline is green.
 
-- [ ] **2.2 Chat on SQL Server**
+- [x] **2.2 Chat on SQL Server** (done: `docs/phase-02/step-2.2.md`)
   - **Goal:** chat rooms, members and messages persist in SQL Server, with the same behavior as today.
   - **Deliverables:**
     - Migrations:

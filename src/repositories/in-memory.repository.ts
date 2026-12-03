@@ -48,4 +48,9 @@ export class InMemoryRepository<T extends Entity> implements Repository<T> {
   async delete(id: string): Promise<boolean> {
     return this.records.delete(id);
   }
+
+  /** Live view of the stored records, for synchronous check-then-write in subclasses. Never hand these out: clone first. */
+  protected snapshot(): IterableIterator<T> {
+    return this.records.values();
+  }
 }

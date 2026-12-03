@@ -1,4 +1,5 @@
 import type { AuthenticatedUser } from "../../interfaces/auth.interface.js";
+import { DuplicateKeyError } from "../../repositories/repository-errors.js";
 import type { PaginationMeta } from "../../types/api-response.types.js";
 import { AppError } from "../../utils/app-error.js";
 import { logger } from "../../utils/logger.js";
@@ -78,13 +79,22 @@ export class ChatService {
       throw AppError.badRequest(`A group room can have at most ${MAX_GROUP_MEMBERS} members`);
     }
 
-    const room = await this.rooms.create({
-      name: input.name,
-      type: input.type,
-      memberIds: [actor.id, ...others],
-      createdBy: actor.id,
-      createdAt: this.now().toISOString(),
-    });
+    let room: ChatRoomEntity;
+    try {
+      room = await this.rooms.create({
+        name: input.name,
+        type: input.type,
+        memberIds: [actor.id, ...others],
+        createdBy: actor.id,
+        createdAt: this.now().toISOString(),
+      });
+    } catch (error) {
+      // Two concurrent requests for the same pair both passed the check above; the repository
+      // (in SQL Server: the filtered unique index) let exactly one through.
+      if (!(error instanceof DuplicateKeyError) || input.type !== "direct") throw error;
+      const existing = await this.rooms.findDirectRoom(actor.id, others[0] ?? "");
+      throw AppError.conflict("A direct room with this user already exists", existing === undefined ? undefined : { roomId: existing.id });
+    }
     logger.info("Chat room created", { roomId: room.id, type: room.type, memberCount: room.memberIds.length, actorId: actor.id });
     return toChatRoomResponse(room, 0);
   }
