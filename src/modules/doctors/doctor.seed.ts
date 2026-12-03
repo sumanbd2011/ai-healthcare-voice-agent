@@ -15,13 +15,20 @@ const SAMPLE_DOCTORS: ReadonlyArray<[string, string, Specialization, number, boo
   ["Julia", "Novak", "pediatrics", 14, false],
 ];
 
+/**
+ * Inserts the sample doctors that are not there yet (matched by email), so running it twice
+ * against a persistent database adds nothing the second time. Returns how many were inserted.
+ */
 export async function seedDoctors(repository: DoctorRepository): Promise<number> {
   const timestamp = new Date().toISOString();
+  let inserted = 0;
   for (const [index, [firstName, lastName, specialization, yearsOfExperience, isAcceptingNewPatients]] of SAMPLE_DOCTORS.entries()) {
+    const email = `${firstName}.${lastName}@clinic.example`.toLowerCase();
+    if ((await repository.findByEmail(email)) !== undefined) continue;
     await repository.create({
       firstName,
       lastName,
-      email: `${firstName}.${lastName}@clinic.example`.toLowerCase(),
+      email,
       phone: `+1555010${String(index).padStart(4, "0")}`,
       specialization,
       licenseNumber: `MD-${10000 + index}`,
@@ -31,6 +38,7 @@ export async function seedDoctors(repository: DoctorRepository): Promise<number>
       createdAt: timestamp,
       updatedAt: timestamp,
     });
+    inserted += 1;
   }
-  return SAMPLE_DOCTORS.length;
+  return inserted;
 }

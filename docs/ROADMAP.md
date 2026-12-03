@@ -26,7 +26,7 @@ How each step is executed (workflow, stop conditions, phase close): see `CLAUDE.
   - Week 2 Day 1: `docs/week-02-day-01.md`.
   - Delivered: Kysely + tedious, `DATA_PROVIDER`, migrations, and `/health/ready`.
 
-- [ ] **2.1 Contract-test harness + Doctors on SQL Server**
+- [x] **2.1 Contract-test harness + Doctors on SQL Server** (done: `docs/phase-02/step-2.1.md`)
   - **Goal:** `SqlServerDoctorRepository` behind `DoctorRepository`, selected by `DATA_PROVIDER` in `createDependencies`.
   - **Deliverables:**
     - Shared contract suite `tests/contracts/doctor-repository.contract.ts`. It runs against the memory repository in `npm test` and against SQL in `test:integration`.

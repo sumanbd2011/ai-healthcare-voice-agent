@@ -13,9 +13,7 @@
  */
 import type { MigrationResult } from "kysely/migration";
 
-import { loadConfig } from "../../config/index.js";
-import { ConfigValidationError } from "../../config/env-reader.js";
-import type { SqlServerConfig } from "../../interfaces/app-config.interface.js";
+import { loadSqlServerSettings } from "./database-cli.js";
 import { createDatabase, pingDatabase } from "./database.js";
 import { DatabaseConnectionError, describeDatabaseError, type DatabaseTarget } from "./database-errors.js";
 import { waitForDatabase } from "./database-startup.js";
@@ -44,22 +42,6 @@ function printResults(results: readonly MigrationResult[] | undefined, nothingMe
   }
 }
 
-/** The app's own config validation, forced to SQL Server. Prints the issues and returns undefined when invalid. */
-function loadSqlServerSettings(useTestDatabase: boolean): SqlServerConfig | undefined {
-  try {
-    const { database } = loadConfig({
-      ...process.env,
-      DATA_PROVIDER: "sqlserver",
-      // NODE_ENV=test makes the config read TEST_DB_NAME instead of DB_NAME.
-      ...(useTestDatabase ? { NODE_ENV: "test" } : {}),
-    });
-    return database.provider === "sqlserver" ? database.sqlServer : undefined;
-  } catch (error) {
-    console.error(error instanceof ConfigValidationError ? error.message : "Could not load configuration");
-    return undefined;
-  }
-}
-
 async function main(): Promise<number> {
   const parsed = parseArgs(process.argv.slice(2));
   if (parsed === undefined) {
@@ -67,8 +49,9 @@ async function main(): Promise<number> {
     return 2;
   }
 
-  const settings = loadSqlServerSettings(parsed.useTestDatabase);
-  if (settings === undefined) return 1;
+  const loaded = loadSqlServerSettings(parsed.useTestDatabase);
+  if (loaded === undefined) return 1;
+  const { settings } = loaded;
 
   const target: DatabaseTarget = settings;
   console.log(`Database: ${settings.database} on ${settings.host}:${settings.port} as ${settings.user}`);

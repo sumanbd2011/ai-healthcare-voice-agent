@@ -20,4 +20,9 @@ export interface DoctorEntity extends Entity {
   internalNotes: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Opaque concurrency token (16 uppercase hex characters) that changes on every write.
+   * SQL Server: the ROWVERSION column. In memory: a process-wide counter. Sent as the ETag.
+   */
+  readonly version: string;
 }

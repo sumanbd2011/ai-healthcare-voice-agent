@@ -1,8 +1,12 @@
 import { z } from "zod";
 
-/** Route parameter `:id` that must be a UUID. Rejecting bad IDs early avoids pointless lookups. */
+/**
+ * Route parameter `:id` that must be a UUID/GUID. Rejecting bad IDs early avoids pointless lookups.
+ * `z.guid()` (any 8-4-4-4-12 hex) rather than the strict `z.uuid()`: SQL Server's
+ * NEWSEQUENTIALID() values are valid GUIDs without an RFC version digit (e.g. "...-EF11-...").
+ */
 export const uuidParamsSchema = z.object({
-  id: z.uuid({ message: "id must be a valid UUID" }).describe("Resource identifier (UUID)"),
+  id: z.guid({ message: "id must be a valid UUID" }).describe("Resource identifier (GUID/UUID)"),
 });
 
 export const SORT_ORDERS = ["asc", "desc"] as const;

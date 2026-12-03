@@ -11,7 +11,12 @@ import { PRODUCTION_ENV } from "../helpers/production-env.js";
 process.env["LOG_LEVEL"] = "error";
 const { getLoggableConfig, loadConfig } = await import("../../src/config/index.js");
 const { ConfigValidationError } = await import("../../src/config/env-reader.js");
-const { DatabaseConnectionError, describeDatabaseError } = await import("../../src/infrastructure/database/database-errors.js");
+const { DatabaseConnectionError, DatabaseQueryError, describeDatabaseError, getUniqueViolation } = await import(
+  "../../src/infrastructure/database/database-errors.js"
+);
+const { escapeLikePattern, fromRowVersion, isGuid, toRowVersions } = await import("../../src/infrastructure/database/query-helpers.js");
+const { InMemoryDoctorRepository } = await import("../../src/modules/doctors/doctor.repository.js");
+const { SqlServerDoctorRepository } = await import("../../src/modules/doctors/doctor.sqlserver.repository.js");
 const { waitForDatabase } = await import("../../src/infrastructure/database/database-startup.js");
 const { migrations } = await import("../../src/infrastructure/database/migrations/index.js");
 const { createReadinessService } = await import("../../src/services/readiness.service.js");
@@ -332,6 +337,13 @@ describe("Composition root and migrations", () => {
     assert.equal(createDependencies(loadConfig(SQL_ENV), { database: null }).database, null, "tests can opt out");
   });
 
+  it("DATA_PROVIDER picks the doctor repository: memory → in-memory, sqlserver → SQL Server", async () => {
+    assert.ok(createDependencies(loadConfig({ NODE_ENV: "development" })).doctorRepository instanceof InMemoryDoctorRepository);
+    const deps = createDependencies(loadConfig({ ...SQL_ENV, DB_HOST: "sql.invalid" }));
+    assert.ok(deps.doctorRepository instanceof SqlServerDoctorRepository);
+    await deps.database?.destroy();
+  });
+
   it("migrations are uniquely named in run order, and every one can be rolled back", () => {
     const names = Object.keys(migrations);
     assert.ok(names.length >= 1);
@@ -341,5 +353,55 @@ describe("Composition root and migrations", () => {
       assert.equal(typeof migrations[name]?.up, "function", `${name}.up`);
       assert.equal(typeof migrations[name]?.down, "function", `${name}.down`);
     }
+  });
+});
+
+describe("SQL query helpers", () => {
+  it("escapeLikePattern makes %, _ and [ literal by wrapping them in brackets", () => {
+    assert.equal(escapeLikePattern("50%_off [sale]"), "50[%][_]off [[]sale]");
+    assert.equal(escapeLikePattern("plain text"), "plain text");
+  });
+
+  it("isGuid accepts any 8-4-4-4-12 hex GUID (also NEWSEQUENTIALID values), nothing else", () => {
+    assert.equal(isGuid("B5A3E7F0-1C2D-EF11-8A4B-00155D012345"), true);
+    assert.equal(isGuid("6f1d3c8e-2b7a-4c1e-9f00-000000000000"), true);
+    for (const value of ["", "123", "6f1d3c8e-2b7a-4c1e-9f00-00000000000", "6f1d3c8e2b7a4c1e9f00000000000000", "' OR 1=1 --"]) {
+      assert.equal(isGuid(value), false, value);
+    }
+  });
+
+  it("ROWVERSION ↔ version token: 8 bytes ↔ 16 uppercase hex; malformed tokens are dropped", () => {
+    const bytes = Buffer.from([0, 0, 0, 0, 0, 0, 0x07, 0xd1]);
+    assert.equal(fromRowVersion(bytes), "00000000000007D1");
+    assert.deepEqual(toRowVersions(["00000000000007d1", "nope", "00", "00000000000007D1X"]), [bytes]);
+  });
+
+  it("getUniqueViolation returns only the constraint or index name, never the duplicate value", () => {
+    const constraint = Object.assign(
+      new RequestError("Violation of UNIQUE KEY constraint 'UQ_Doctors_Email'. Cannot insert duplicate key in object 'dbo.Doctors'. The duplicate key value is (jane.roe@example.com).", "EREQUEST"),
+      { number: 2627 },
+    );
+    assert.equal(getUniqueViolation(constraint), "UQ_Doctors_Email");
+    const index = Object.assign(
+      new RequestError("Cannot insert duplicate key row in object 'dbo.ChatRooms' with unique index 'UX_ChatRooms_DirectPair'. The duplicate key value is (a, b).", "EREQUEST"),
+      { number: 2601 },
+    );
+    assert.equal(getUniqueViolation(index), "UX_ChatRooms_DirectPair");
+    const truncation = Object.assign(new RequestError("String or binary data would be truncated", "EREQUEST"), { number: 2628 });
+    assert.equal(getUniqueViolation(truncation), undefined);
+    assert.equal(getUniqueViolation(new Error("Violation of UNIQUE KEY constraint 'UQ_X'")), undefined, "needs a SQL error number");
+    assert.equal(getUniqueViolation("text"), undefined);
+  });
+
+  it("DatabaseQueryError keeps the classification but never SQL Server's text or the original error", () => {
+    const original = Object.assign(
+      new RequestError("String or binary data would be truncated in table 'dbo.Doctors', column 'LastName'. Truncated value: 'Jane Roe'.", "EREQUEST"),
+      { number: 2628 },
+    );
+    const safe = new DatabaseQueryError(original);
+    assert.equal(safe.code, "UNKNOWN");
+    assert.match(safe.message, /SQL error 2628/);
+    assert.doesNotMatch(safe.message, /Jane|Roe|LastName|dbo/);
+    assert.equal(safe.cause, undefined);
   });
 });

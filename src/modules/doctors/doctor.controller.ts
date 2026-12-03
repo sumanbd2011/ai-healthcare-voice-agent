@@ -6,7 +6,8 @@ import type { AuthenticatedUser } from "../../interfaces/auth.interface.js";
 import { getValidated } from "../../middleware/validate-request.middleware.js";
 import { sendNoContent, sendPaginated, sendSuccess } from "../../utils/api-response.js";
 import { AppError } from "../../utils/app-error.js";
-import type { DoctorService } from "./doctor.service.js";
+import { parseIfMatch, toEtag, type IfMatch } from "../../utils/conditional-request.js";
+import type { DoctorService, VersionedDoctor } from "./doctor.service.js";
 import {
   createDoctorRequest,
   doctorIdRequest,
@@ -19,6 +20,17 @@ import {
 function currentUser(req: Request): AuthenticatedUser {
   if (req.auth === undefined) throw AppError.unauthorized();
   return req.auth;
+}
+
+/** Optional `If-Match` header (optimistic concurrency). Absent → no precondition. */
+function ifMatch(req: Request): IfMatch | undefined {
+  return parseIfMatch(req.get("If-Match"));
+}
+
+/** Sets the ETag (the record's version) and returns the DTO to send. */
+function withEtag(res: Response, { doctor, version }: VersionedDoctor) {
+  res.setHeader("ETag", toEtag(version));
+  return doctor;
 }
 
 /**
@@ -34,36 +46,39 @@ export function createDoctorController(service: DoctorService) {
       sendPaginated(res, items, pagination, "Doctors retrieved");
     },
 
-    /** GET /doctors/:id → 200, or 404 */
+    /** GET /doctors/:id → 200 + ETag, or 404 */
     async getById(req: Request, res: Response): Promise<void> {
       const { params } = getValidated(req, doctorIdRequest);
-      sendSuccess(res, await service.getById(params.id, currentUser(req)), { message: "Doctor retrieved" });
+      const doctor = withEtag(res, await service.getById(params.id, currentUser(req)));
+      sendSuccess(res, doctor, { message: "Doctor retrieved" });
     },
 
-    /** POST /doctors → 201 Created + Location header pointing at the new resource */
+    /** POST /doctors → 201 Created + Location + ETag */
     async create(req: Request, res: Response): Promise<void> {
       const { body } = getValidated(req, createDoctorRequest);
-      const doctor = await service.create(body, currentUser(req));
+      const doctor = withEtag(res, await service.create(body, currentUser(req)));
       res.location(`${API_PREFIX}/doctors/${doctor.id}`);
       sendSuccess(res, doctor, { message: "Doctor created", statusCode: HTTP_STATUS.CREATED });
     },
 
-    /** PUT /doctors/:id → 200 (full replacement) */
+    /** PUT /doctors/:id → 200 + ETag (full replacement); 412 if If-Match is stale */
     async replace(req: Request, res: Response): Promise<void> {
       const { params, body } = getValidated(req, replaceDoctorRequest);
-      sendSuccess(res, await service.replace(params.id, body, currentUser(req)), { message: "Doctor replaced" });
+      const doctor = withEtag(res, await service.replace(params.id, body, currentUser(req), ifMatch(req)));
+      sendSuccess(res, doctor, { message: "Doctor replaced" });
     },
 
-    /** PATCH /doctors/:id → 200 (partial update) */
+    /** PATCH /doctors/:id → 200 + ETag (partial update); 412 if If-Match is stale */
     async update(req: Request, res: Response): Promise<void> {
       const { params, body } = getValidated(req, patchDoctorRequest);
-      sendSuccess(res, await service.update(params.id, body, currentUser(req)), { message: "Doctor updated" });
+      const doctor = withEtag(res, await service.update(params.id, body, currentUser(req), ifMatch(req)));
+      sendSuccess(res, doctor, { message: "Doctor updated" });
     },
 
-    /** DELETE /doctors/:id → 204 No Content */
+    /** DELETE /doctors/:id → 204 No Content; 412 if If-Match is stale */
     async remove(req: Request, res: Response): Promise<void> {
       const { params } = getValidated(req, doctorIdRequest);
-      await service.delete(params.id, currentUser(req));
+      await service.delete(params.id, currentUser(req), ifMatch(req));
       sendNoContent(res);
     },
   };

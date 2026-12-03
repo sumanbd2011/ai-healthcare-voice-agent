@@ -179,8 +179,10 @@ const doctorSecurity = [{ devUserId: [], devUserRoles: [] }];
 const idParameters = parametersFrom(uuidParamsSchema, "path");
 const singleDoctorResponse = (description: string) => ({
   description,
+  headers: { ETag: { $ref: "#/components/headers/ETag" } },
   content: json(successEnvelope(ref(doctorResponseSchema))),
 });
+const ifMatchParameter = { $ref: "#/components/parameters/IfMatch" };
 
 export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
   const schemas: Record<string, JsonSchema> = {
@@ -213,7 +215,7 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
     },
     servers: [{ url: API_PREFIX }],
     tags: [
-      { name: "Doctors", description: "Doctor directory (in-memory store for now)" },
+      { name: "Doctors", description: "Doctor directory. Writes support optimistic concurrency (ETag / If-Match)." },
       { name: "Webhooks", description: "Signed machine-to-machine callbacks" },
       { name: "Chat", description: "Rooms and message history (live messages use the WebSocket)" },
       { name: "Realtime", description: "WebSocket authentication for browsers" },
@@ -270,15 +272,18 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         put: {
           tags: ["Doctors"],
           summary: "Replace a doctor",
-          description: "Admin only. Full replacement: omitted optional fields are reset to defaults.",
+          description: "Admin only. Full replacement: omitted optional fields are reset to defaults. Send If-Match to avoid overwriting someone else's change.",
           security: doctorSecurity,
+          parameters: [ifMatchParameter],
           requestBody: { required: true, content: json(ref(replaceDoctorBodySchema)) },
           responses: {
             200: singleDoctorResponse("Replaced"),
+            400: errorRef("BadRequest"),
             401: errorRef("Unauthorized"),
             403: errorRef("Forbidden"),
             404: errorRef("NotFound"),
             409: errorRef("Conflict"),
+            412: errorRef("PreconditionFailed"),
             415: errorRef("UnsupportedMediaType"),
             422: errorRef("ValidationError"),
           },
@@ -286,15 +291,18 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         patch: {
           tags: ["Doctors"],
           summary: "Partially update a doctor",
-          description: "Admin: any field. Doctor: only their own profile, only `phone` and `isAcceptingNewPatients`.",
+          description: "Admin: any field. Doctor: only their own profile, only `phone` and `isAcceptingNewPatients`. Send If-Match to avoid overwriting someone else's change.",
           security: doctorSecurity,
+          parameters: [ifMatchParameter],
           requestBody: { required: true, content: json(ref(patchDoctorBodySchema)) },
           responses: {
             200: singleDoctorResponse("Updated"),
+            400: errorRef("BadRequest"),
             401: errorRef("Unauthorized"),
             403: errorRef("Forbidden"),
             404: errorRef("NotFound"),
             409: errorRef("Conflict"),
+            412: errorRef("PreconditionFailed"),
             415: errorRef("UnsupportedMediaType"),
             422: errorRef("ValidationError"),
           },
@@ -302,13 +310,16 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         delete: {
           tags: ["Doctors"],
           summary: "Delete a doctor",
-          description: "Admin only.",
+          description: "Admin only. Send If-Match to delete only the version you have seen.",
           security: doctorSecurity,
+          parameters: [ifMatchParameter],
           responses: {
             204: { description: "Deleted (no body)" },
+            400: errorRef("BadRequest"),
             401: errorRef("Unauthorized"),
             403: errorRef("Forbidden"),
             404: errorRef("NotFound"),
+            412: errorRef("PreconditionFailed"),
           },
         },
       },
@@ -476,6 +487,26 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         UnsupportedMediaType: { description: "Content-Type must be application/json", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
         ValidationError: { description: "Request failed validation", content: json({ $ref: "#/components/schemas/ValidationErrorResponse" }) },
         TooManyRequests: { description: "Rate limit exceeded (see Retry-After)", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        PreconditionFailed: {
+          description: "If-Match did not match the current version: someone else changed the resource. Reload it (GET) and retry.",
+          content: json({ $ref: "#/components/schemas/ErrorResponse" }),
+        },
+      },
+      headers: {
+        ETag: {
+          description: 'Version of the returned resource (a strong ETag, e.g. "00000000000007D1"). Send it back in If-Match.',
+          schema: { type: "string" },
+        },
+      },
+      parameters: {
+        IfMatch: {
+          name: "If-Match",
+          in: "header",
+          required: false,
+          description: 'Optional. The ETag from your last read (or "*"). If the resource changed since, the request fails with 412 and nothing is written.',
+          schema: { type: "string" },
+          example: '"00000000000007D1"',
+        },
       },
     },
   };

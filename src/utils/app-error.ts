@@ -110,6 +110,15 @@ export class AppError extends Error {
     return new AppError({ message, statusCode: HTTP_STATUS.CONFLICT, code: ERROR_CODES.CONFLICT, details });
   }
 
+  /** 412: an `If-Match` precondition failed (optimistic concurrency): the client must reload and retry. */
+  static preconditionFailed(message = "The resource was changed by someone else. Reload it and try again."): AppError {
+    return new AppError({
+      message,
+      statusCode: HTTP_STATUS.PRECONDITION_FAILED,
+      code: ERROR_CODES.PRECONDITION_FAILED,
+    });
+  }
+
   /** 503: a dependency is down. `details` must be safe for clients (no hosts, no driver messages). */
   static serviceUnavailable(message: string, details?: ErrorDetails): AppError {
     return new AppError({

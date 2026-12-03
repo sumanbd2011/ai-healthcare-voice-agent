@@ -15,6 +15,7 @@ import {
   type ChatRoomRepository,
 } from "./modules/chat/chat.repository.js";
 import { InMemoryDoctorRepository, type DoctorRepository } from "./modules/doctors/doctor.repository.js";
+import { SqlServerDoctorRepository } from "./modules/doctors/doctor.sqlserver.repository.js";
 import { ConnectionManager } from "./modules/realtime/connection-manager.js";
 import { InMemoryRealtimeTicketStore, type RealtimeTicketStore } from "./modules/realtime/realtime-ticket.store.js";
 import { createDefaultWebhookHandlers, type WebhookHandlerRegistry } from "./modules/webhooks/webhook-handlers.js";
@@ -44,7 +45,7 @@ export interface AppDependencies {
   readonly presenceTracker: PresenceTracker;
   /**
    * The one Kysely instance (with its connection pool) when DATA_PROVIDER=sqlserver, else null.
-   * Not used by any repository yet (Week 2 Day 2+). server.ts destroys it at shutdown.
+   * SQL Server repositories share it. server.ts destroys it at shutdown.
    */
   readonly database: Kysely<Database> | null;
   /** Dependencies checked by GET /api/v1/health/ready. Empty with the memory provider. */
@@ -63,7 +64,9 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
   return {
     database,
     healthChecks: overrides.healthChecks ?? (database === null ? [] : [createDatabaseHealthCheck(database)]),
-    doctorRepository: overrides.doctorRepository ?? new InMemoryDoctorRepository(),
+    doctorRepository:
+      overrides.doctorRepository ??
+      (database === null ? new InMemoryDoctorRepository() : new SqlServerDoctorRepository(database)),
     authProvider: overrides.authProvider ?? createAuthProvider(appConfig),
     rateLimitStore: overrides.rateLimitStore ?? new InMemoryRateLimitStore(),
     idempotencyStore: overrides.idempotencyStore ?? new InMemoryIdempotencyStore(),

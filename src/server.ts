@@ -34,10 +34,13 @@ if (deps.database !== null && config.database.provider === "sqlserver") {
   }
 }
 
-// Fictional sample data so the API is explorable locally. Data is in memory and lost on restart.
-if (config.isDevelopment) {
+// Fictional sample data so the API is explorable locally. In memory it is lost on restart, so it
+// is seeded at every start. A database keeps its data, so seeding it is a deliberate command.
+if (config.isDevelopment && config.database.provider === "memory") {
   const seeded = await seedDoctors(deps.doctorRepository);
   logger.info(`Seeded ${seeded} sample doctors (in-memory, development only)`);
+} else if (config.isDevelopment) {
+  logger.info("Sample doctors are not seeded automatically with SQL Server: run `npm run db:seed` once.");
 }
 
 const app = createApp(config, deps);

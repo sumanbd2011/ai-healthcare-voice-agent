@@ -71,6 +71,9 @@ export function createDatabase(settings: SqlServerConfig): Kysely<Database> {
     },
     tedious: {
       ...Tedious,
+      // Kysely sends every JS Date as TYPES.DateTime, the legacy DATETIME type that rounds to
+      // 1/300 s (…05.678 → …05.677). Mapping that slot to DATETIME2 keeps milliseconds exact.
+      TYPES: { ...Tedious.TYPES, DateTime: Tedious.TYPES.DateTime2 },
       connectionFactory: () =>
         new SqlServerConnection({
           server: settings.host,

@@ -78,7 +78,7 @@ export const listDoctorsQuerySchema = z.object({
 /** Response DTO. Defines exactly what clients may see; anything not listed here never leaves the API. */
 export const doctorResponseSchema = z
   .object({
-    id: z.uuid(),
+    id: z.guid().describe("Lowercase GUID"),
     firstName: z.string(),
     lastName: z.string(),
     fullName: z.string().meta({ example: "Dr. Ana Rivera" }),
