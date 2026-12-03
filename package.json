@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit && tsc -p tests/tsconfig.json",
     "examples": "tsx src/examples/typescript-fundamentals/index.ts",
     "examples:async": "tsx src/examples/async/index.ts",
-    "test": "tsx --test --test-concurrency=2 \"tests/**/*.test.ts\"",
+    "test": "tsx --test \"tests/**/*.test.ts\"",
     "examples:ws": "tsx src/examples/realtime/ws-client.example.ts"
   },
   "keywords": [],

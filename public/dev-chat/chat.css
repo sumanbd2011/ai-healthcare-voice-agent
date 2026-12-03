@@ -1,0 +1,34 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #f4f5f7; color: #1d2330; }
+header { padding: 10px 16px; background: #1d2330; color: #fff; display: flex; gap: 16px; align-items: center; }
+.warning { color: #ffd479; font-size: 12px; }
+main { display: grid; grid-template-columns: 300px 1fr 340px; gap: 12px; padding: 12px; height: calc(100vh - 44px); }
+.panel { background: #fff; border-radius: 8px; padding: 12px; overflow: auto; box-shadow: 0 1px 3px rgb(0 0 0 / 10%); }
+h2 { font-size: 15px; margin: 4px 0 8px; }
+h3 { font-size: 13px; margin: 12px 0 4px; }
+label, .stack { display: flex; flex-direction: column; gap: 6px; }
+.row { display: flex; gap: 6px; margin: 8px 0; }
+input, select, button { font: inherit; padding: 6px 8px; border: 1px solid #c8ccd4; border-radius: 6px; }
+button { background: #2f6fed; color: #fff; border: none; cursor: pointer; }
+button:disabled { background: #a9b6d3; cursor: default; }
+.status.online { color: #138a36; font-weight: 600; }
+.status.offline { color: #b42318; font-weight: 600; }
+.room-list { list-style: none; padding: 0; margin: 8px 0; }
+.room-list li { padding: 6px 8px; border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; }
+.room-list li:hover, .room-list li.active { background: #e8efff; }
+.chat { display: flex; flex-direction: column; }
+.members { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.members li::before { content: "●"; margin-right: 4px; color: #b9bec8; }
+.members li.online::before { color: #22a55a; }
+.messages { flex: 1; list-style: none; padding: 0; margin: 0; overflow: auto; border-top: 1px solid #eee; }
+.messages li { padding: 4px 0; }
+.messages .meta { color: #6b7280; font-size: 12px; margin-right: 6px; }
+.messages li.pending { opacity: 0.55; }
+.messages li.replay .meta::after { content: " (resumed)"; color: #2f6fed; }
+.typing { min-height: 20px; color: #6b7280; font-style: italic; margin: 4px 0; }
+.chat .row input { flex: 1; }
+.log { list-style: none; padding: 0; margin: 0; font: 12px/1.35 ui-monospace, monospace; }
+.log li { border-bottom: 1px solid #f0f0f0; padding: 3px 0; word-break: break-all; }
+.log .in { color: #155eef; }
+.log .out { color: #6941c6; }
+.log .err { color: #b42318; }

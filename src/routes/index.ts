@@ -4,9 +4,12 @@ import { config } from "../config/index.js";
 import { createDependencies, type AppDependencies } from "../dependencies.js";
 import type { AppConfig } from "../interfaces/app-config.interface.js";
 import { createAuthenticate } from "../middleware/auth.middleware.js";
+import { createChatRouter } from "../modules/chat/chat.routes.js";
+import { ChatService } from "../modules/chat/chat.service.js";
 import { diagnosticsRouter } from "../modules/diagnostics/diagnostics.routes.js";
 import { createDoctorRouter } from "../modules/doctors/doctor.routes.js";
 import { DoctorService } from "../modules/doctors/doctor.service.js";
+import { createRealtimeTicketRouter } from "../modules/realtime/realtime-ticket.routes.js";
 import { createRealtimeDiagnosticsRouter } from "../modules/realtime/realtime.diagnostics.routes.js";
 import { systemRouter } from "./system.routes.js";
 
@@ -20,11 +23,15 @@ export function createApiRouter(
 ): Router {
   const apiRouter = Router();
 
+  const authenticate = createAuthenticate(deps.authProvider);
+
   apiRouter.use(systemRouter);
+  apiRouter.use("/doctors", createDoctorRouter(new DoctorService(deps.doctorRepository), authenticate));
   apiRouter.use(
-    "/doctors",
-    createDoctorRouter(new DoctorService(deps.doctorRepository), createAuthenticate(deps.authProvider)),
+    "/chat",
+    createChatRouter(new ChatService(deps.chatRoomRepository, deps.chatMessageRepository), authenticate),
   );
+  apiRouter.use("/realtime/tickets", createRealtimeTicketRouter(deps.realtimeTicketStore, authenticate, appConfig));
 
   // Error and async-processing demos. Never exposed in production.
   if (!appConfig.isProduction) {

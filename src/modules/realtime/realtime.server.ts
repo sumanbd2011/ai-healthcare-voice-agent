@@ -16,6 +16,7 @@ import { AppError, isAppError } from "../../utils/app-error.js";
 import { getErrorMessage } from "../../utils/error-message.js";
 import { logger } from "../../utils/logger.js";
 import { runWithRequestContext } from "../../utils/request-context.js";
+import { createChannelAuthorizer } from "./channel-authorization.js";
 import type { MessageRouter } from "./message-router.js";
 import { createDefaultMessageRouter } from "./realtime-handlers.js";
 import { RealtimeConnection } from "./realtime-connection.js";
@@ -31,8 +32,21 @@ export interface RealtimeServer {
 }
 
 export interface RealtimeServerOptions {
-  /** Replaces the default message handlers (tests use this to inject failures). */
+  /**
+   * The message handlers. Defaults to the Day 5 handlers (ping, echo, subscribe, ...);
+   * src/server.ts passes the full router including chat. Tests inject their own.
+   */
   router?: MessageRouter;
+}
+
+/** Same-origin pages are not cross-site: their Origin host equals the Host they connect to. */
+function isSameOrigin(origin: string, host: string | undefined): boolean {
+  if (host === undefined) return false;
+  try {
+    return new URL(origin).host === host.toLowerCase();
+  } catch {
+    return false;
+  }
 }
 
 function errorMessage(error: AppError, id?: string): ServerMessage {
@@ -75,8 +89,8 @@ function rejectUpgrade(socket: Duplex, error: AppError, requestId: string): void
  */
 export function createRealtimeServer(
   appConfig: AppConfig,
-  deps: Pick<AppDependencies, "authProvider" | "connectionManager">,
-  { router = createDefaultMessageRouter() }: RealtimeServerOptions = {},
+  deps: Pick<AppDependencies, "authProvider" | "connectionManager" | "realtimeTicketStore">,
+  { router = createDefaultMessageRouter({ authorizeChannel: createChannelAuthorizer(appConfig) }) }: RealtimeServerOptions = {},
 ): RealtimeServer {
   const settings = appConfig.realtime;
   const manager = deps.connectionManager;
@@ -224,10 +238,11 @@ export function createRealtimeServer(
     }
 
     // Browsers always send Origin, and a page on any site can open a WebSocket to us
-    // (cookies included). Allow only our CORS origins. Non-browser clients (Twilio,
-    // server-side SDKs) send no Origin; they are covered by authentication instead.
+    // (cookies included). Allow only our CORS origins and pages served by this server
+    // itself (e.g. /dev/chat). Non-browser clients (Twilio, server-side SDKs) send no
+    // Origin; they are covered by authentication instead.
     const origin = req.headers.origin;
-    if (origin !== undefined && !allowedOrigins.has(origin)) {
+    if (origin !== undefined && !allowedOrigins.has(origin) && !isSameOrigin(origin, req.headers.host)) {
       rejectUpgrade(socket, AppError.forbidden("Origin not allowed"), requestId);
       return;
     }
@@ -240,8 +255,7 @@ export function createRealtimeServer(
 
     pendingUpgrades += 1;
     try {
-      // Same provider as the HTTP routes: mock headers in development, fail-closed in production.
-      const user = await deps.authProvider.authenticate(req);
+      const user = await authenticateUpgrade(req);
       if (user === null) {
         rejectUpgrade(socket, AppError.unauthorized(), requestId);
         return;
@@ -262,6 +276,33 @@ export function createRealtimeServer(
     } finally {
       pendingUpgrades -= 1;
     }
+  }
+
+  /**
+   * Two ways in:
+   *  - `?ticket=...` (browsers, which can't set headers on a WebSocket): a one-time ticket
+   *    from POST /api/v1/realtime/tickets. Consumed here, so it never works twice.
+   *  - headers: the same AuthProvider as the HTTP routes (mock headers in development,
+   *    fail-closed in production).
+   * The URL is never logged, so the ticket isn't either.
+   */
+  async function authenticateUpgrade(req: IncomingMessage): Promise<AuthenticatedUser | null> {
+    const tickets = new URL(req.url ?? "/", "http://localhost").searchParams.getAll("ticket");
+    if (tickets.length === 0) return deps.authProvider.authenticate(req);
+    if (tickets.length > 1) throw AppError.unauthorized("Send exactly one ticket");
+
+    const user = await deps.realtimeTicketStore.consume(tickets[0] ?? "");
+    if (user === null) throw AppError.unauthorized("Invalid, expired or already used ticket");
+
+    // A ticket presented together with a different identity is suspicious (a leaked
+    // ticket?). The ticket is already burned; refuse the connection.
+    const headerUser = await deps.authProvider.authenticate(req).catch(() => null);
+    if (headerUser !== null && headerUser.id !== user.id) {
+      logger.warn("Realtime ticket presented by a different user", { ticketUserId: user.id, headerUserId: headerUser.id });
+      throw AppError.unauthorized("Ticket was issued to a different user");
+    }
+    logger.info("Realtime ticket consumed", { userId: user.id });
+    return user;
   }
 
   function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {

@@ -36,6 +36,8 @@ export interface RealtimeConfig {
   readonly heartbeatIntervalMs: number;
   /** Backpressure threshold for unsent bytes queued on one socket. */
   readonly maxBufferedBytes: number;
+  /** Lifetime of a one-time WebSocket ticket (POST /api/v1/realtime/tickets). */
+  readonly ticketTtlMs: number;
 }
 
 /** Fully validated application configuration. Built once at startup and frozen. */

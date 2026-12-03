@@ -1,5 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 /** Rejection reason used when an operation exceeds its time budget. */
 export class TimeoutError extends Error {
   override readonly name = "TimeoutError";
@@ -20,12 +18,34 @@ export function isAbortError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
 }
 
+/** The same error Node's timers/promises rejects with when its signal aborts. */
+function createAbortError(reason: unknown): Error {
+  const error = new Error("The operation was aborted", { cause: reason });
+  error.name = "AbortError";
+  return Object.assign(error, { code: "ABORT_ERR" });
+}
+
 /**
  * Promise-based delay that can be cancelled.
  * If `signal` aborts first, the promise rejects with an AbortError and the timer is cleared.
+ *
+ * Built on the global `setTimeout` (not `node:timers/promises`) so tests can control
+ * time with `node:test` mock timers instead of waiting for real milliseconds.
  */
 export function delay(ms: number, signal?: AbortSignal): Promise<void> {
-  return sleep(ms, undefined, signal ? { signal } : undefined);
+  if (signal?.aborted) return Promise.reject(createAbortError(signal.reason));
+
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(createAbortError(signal?.reason));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 /**

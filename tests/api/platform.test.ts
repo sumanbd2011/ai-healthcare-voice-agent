@@ -132,9 +132,28 @@ describe("API docs (development)", () => {
     const res = await request(`${server.origin}/api/v1/docs/openapi.json`);
     assert.equal(res.status, 200);
     assert.equal(res.body.openapi, "3.1.0");
-    assert.deepEqual(Object.keys(res.body.paths).sort(), ["/doctors", "/doctors/{id}", "/webhooks/{provider}"]);
+    assert.deepEqual(Object.keys(res.body.paths).sort(), [
+      "/chat/rooms",
+      "/chat/rooms/{id}",
+      "/chat/rooms/{id}/members",
+      "/chat/rooms/{id}/messages",
+      "/doctors",
+      "/doctors/{id}",
+      "/realtime/tickets",
+      "/webhooks/{provider}",
+    ]);
     const schemas = res.body.components.schemas;
-    for (const name of ["CreateDoctorRequest", "PatchDoctorRequest", "DoctorResponse", "ValidationErrorResponse", "Pagination", "InternalWebhookEvent"]) {
+    for (const name of [
+      "CreateDoctorRequest",
+      "PatchDoctorRequest",
+      "DoctorResponse",
+      "ValidationErrorResponse",
+      "Pagination",
+      "InternalWebhookEvent",
+      "CreateChatRoomRequest",
+      "ChatRoomResponse",
+      "ChatHistoryResponse",
+    ]) {
       assert.ok(schemas[name], name);
     }
     assert.equal(schemas.CreateDoctorRequest.additionalProperties, false, "strict DTO documented");

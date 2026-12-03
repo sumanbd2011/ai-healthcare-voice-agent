@@ -49,7 +49,9 @@ describe("Diagnostics API (development)", () => {
     assert.equal(body.data.executionOrder.at(-1)?.label, "setTimeout(0) callback");
   });
 
-  it("GET /diagnostics/processing shows parallel faster than sequential", async () => {
+  // Real timing smoke test over HTTP with the default 300/200/100 ms delays: the ideal
+  // speedup is 2.0, so "> 1.3" leaves ~160 ms of slack for a busy machine.
+  it("(real timing smoke) GET /diagnostics/processing shows parallel faster than sequential", async () => {
     const { status, body } = await getJson<
       ApiSuccessResponse<{ sequential: { totalDurationMs: number }; parallel: { totalDurationMs: number }; speedup: number }>
     >(`${baseUrl}/diagnostics/processing`);

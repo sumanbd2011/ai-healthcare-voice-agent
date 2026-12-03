@@ -30,10 +30,13 @@ describe("Event loop execution order", () => {
   });
 });
 
-describe("Blocking the event loop", () => {
+// Real timing smoke test: blocking the event loop is a real-CPU phenomenon that fake
+// timers cannot simulate. The blocking bound is physically guaranteed (the busy loop
+// itself measures 150 ms); the non-blocking side gets a 75 ms margin for a busy machine.
+describe("Blocking the event loop (real timing smoke)", () => {
   it("delays a 0 ms timer by the full blocking time, but not while awaiting", async () => {
-    const result = await compareBlockingAndNonBlocking(60);
-    assert.ok(result.blockingActualDelayMs >= 58, `blocking delay ${result.blockingActualDelayMs}`);
+    const result = await compareBlockingAndNonBlocking(150);
+    assert.ok(result.blockingActualDelayMs >= 148, `blocking delay ${result.blockingActualDelayMs}`);
     assert.ok(
       result.nonBlockingActualDelayMs < result.blockingActualDelayMs / 2,
       `non-blocking ${result.nonBlockingActualDelayMs} vs blocking ${result.blockingActualDelayMs}`,

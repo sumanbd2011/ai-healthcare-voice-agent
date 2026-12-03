@@ -1,3 +1,5 @@
+import { AppError } from "../../utils/app-error.js";
+import { denyAllChannels, type ChannelAuthorizer } from "./channel-authorization.js";
 import { MessageRouter } from "./message-router.js";
 import { AUDIO_ACK_INTERVAL_FRAMES } from "./realtime.constants.js";
 import {
@@ -8,8 +10,13 @@ import {
   unsubscribeMessageSchema,
 } from "./realtime.schemas.js";
 
+export interface DefaultHandlerOptions {
+  /** Checked on every `subscribe`. Defaults to denying everything (secure by default). */
+  authorizeChannel?: ChannelAuthorizer;
+}
+
 /** The standard handlers. Never log message payloads here: they may contain audio or PHI. */
-export function createDefaultMessageRouter(): MessageRouter {
+export function createDefaultMessageRouter({ authorizeChannel = denyAllChannels }: DefaultHandlerOptions = {}): MessageRouter {
   return new MessageRouter()
     .on(pingMessageSchema, (message, { connection }) => {
       const { clientTime } = message.payload;
@@ -22,7 +29,10 @@ export function createDefaultMessageRouter(): MessageRouter {
     .on(echoMessageSchema, (message, { connection }) => {
       connection.send({ type: "echo", id: message.id, payload: { text: message.payload.text } });
     })
-    .on(subscribeMessageSchema, (message, { connection, manager }) => {
+    .on(subscribeMessageSchema, async (message, { connection, manager }) => {
+      if (!(await authorizeChannel(connection.user, message.payload.channel))) {
+        throw AppError.forbidden(`Not allowed to subscribe to "${message.payload.channel}"`);
+      }
       manager.subscribe(connection, message.payload.channel);
       connection.send({ type: "subscribed", id: message.id, payload: { channel: message.payload.channel } });
     })

@@ -15,6 +15,7 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 | `src/server.ts` | Entry point: builds deps, seeds dev data, listens, attaches WebSocket server, graceful shutdown |
 | `src/app.ts` | `createApp(config, deps)`: middleware order + routes, no `listen` |
 | `src/dependencies.ts` | Composition root: creates every store/provider (`createDependencies(config, overrides)`) |
+| `src/realtime-router.ts` | `createAppMessageRouter(config, deps, options)`: core + chat WebSocket handlers (passed to the realtime server by `server.ts`) |
 | `src/config/` | Env loading + validation (`EnvReader`, `loadConfig`, production checks) |
 | `src/constants/` | App constants, HTTP status codes, error codes |
 | `src/interfaces/`, `src/types/` | Shared interfaces/types (`express.d.ts` adds `req.auth`, `req.validated`) |
@@ -26,12 +27,14 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 | `src/utils/` | API response helpers, `AppError`, logger + redaction, async/timing, pagination, common Zod schemas |
 | `src/modules/doctors/` | Doctors REST resource (entity, schemas/DTOs, mapper, repository, service, controller, routes, seed) |
 | `src/modules/webhooks/` | Generic signed-webhook pipeline (providers, HMAC verifier, handlers, service) |
-| `src/modules/realtime/` | WebSocket server at `/ws/v1/realtime`: upgrade checks, ConnectionManager, message router + handlers, heartbeat, backpressure, audio stream tracker |
+| `src/modules/realtime/` | WebSocket server at `/ws/v1/realtime`: upgrade checks, ConnectionManager, message router + handlers, channel authorization, one-time tickets (store + `POST /realtime/tickets`), heartbeat, backpressure, audio stream tracker |
+| `src/modules/chat/` | Chat: rooms + messages (entity, schemas, mapper, repositories, service, controller, routes), WebSocket handlers (`chat.realtime.ts`), `PresenceTracker` |
+| `src/modules/dev-chat/` + `public/dev-chat/` | Dev-only browser chat client at `/dev/chat/` (static HTML/CSS/JS, no inline scripts) |
 | `src/modules/docs/` | OpenAPI 3.1 generated from Zod + Swagger UI (dev only) |
 | `src/modules/diagnostics/` | Async/event-loop demo endpoints (dev only) |
 | `src/examples/` | Runnable lessons (TypeScript fundamentals, async, realtime ws client) |
-| `tests/` | `api/`, `services/`, `utils/` tests + `helpers/`; own `tests/tsconfig.json` (not emitted) |
-| `docs/` | One beginner-friendly guide per step: `week-XX-day-YY.md` |
+| `tests/` | `api/`, `services/`, `utils/` tests + `helpers/` (`fake-time.ts`, `ws-client.ts`, `realtime-server.ts`); own `tests/tsconfig.json` (not emitted) |
+| `docs/` | One beginner-friendly guide per step: `week-XX-day-YY.md`; `week-01-summary.md` |
 
 ## Conventions (follow these)
 - **Responses**: `sendSuccess`, `sendPaginated`, `sendNoContent` (`utils/api-response.ts`).
@@ -44,14 +47,18 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 - **Validation**: Zod schemas per route bundled as `{ params?, query?, body? }` → `validateRequest(schemas)`; read typed data with `getValidated(req, schemas)` (Express 5 `req.query` is read-only). All failures → `422 VALIDATION_ERROR` with `details.issues[]`. Bodies use `z.strictObject`.
 - **Entity / DTO / mapper**: entities never leave the service layer; controllers return DTOs built by explicit field copying (`doctor.mapper.ts`). DTO types are `z.output<typeof schema>`.
 - **Wiring**: stateful things live in `AppDependencies`; swap implementations there only. Tests call `createApp(loadConfig({...}), createDependencies(config, overrides))` on port 0.
-- **Dev-only routes**: `/api/v1/docs` and `/api/v1/diagnostics` are mounted only when `!isProduction`.
-- **Middleware order** (`app.ts`): requestContext → helmet → cors → requestLogger → docs (dev) → rate limiter (skips `/health`) → **webhooks (raw body, before `express.json`)** → body parsers → routes → 404 → error handler.
+- **Dev-only routes**: `/api/v1/docs`, `/api/v1/diagnostics` and `/dev/chat` are mounted only when `!isProduction`.
+- **Middleware order** (`app.ts`): requestContext → helmet → cors → requestLogger → docs + dev chat (dev) → rate limiter (skips `/health`) → **webhooks (raw body, before `express.json`)** → body parsers → routes → 404 → error handler.
 - **Auth providers** receive only headers (`AuthRequest`), so HTTP routes and WebSocket upgrades share them.
 - **Auth**: `AUTH_MODE` = `mock` (dev default; `X-Dev-User-Id` / `X-Dev-User-Roles` headers) or `disabled` (prod default; always 401). Roles: patient, doctor, admin. `authorize(...roles)` on routes; ownership rules in services.
   Production guards: config rejects `AUTH_MODE=mock`, non-https CORS origins and the dev webhook secret; `MockAuthProvider` throws in production.
 - **Webhooks**: verify signature → parse/validate → idempotency claim (`provider:eventId`) → handler. Duplicate → 200 `duplicate`; in progress → 409; handler failure releases the key (500). No secret in production → provider not registered (404).
-- **WebSocket** (`createRealtimeServer(config, deps)`, noServer mode): path/shutdown/Origin (CORS list; absent Origin allowed)/capacity/auth checked at upgrade → HTTP error, never accept-then-close.
+- **WebSocket** (`createRealtimeServer(config, deps, { router })`, noServer mode): path/shutdown/Origin (CORS list or same host; absent Origin allowed)/capacity/auth checked at upgrade → HTTP error, never accept-then-close.
+  Auth = headers (AuthProvider) or `?ticket=` (one-time, user-bound, `REALTIME_TICKET_TTL_MS` default 30 s, consumed on use, hashed at rest, never logged; ticket + different header user → 401).
   JSON `{ type, id?, payload }`; add message types via `MessageRouter.on(schema, handler)` only. Errors use REST error codes; 5 violations → 1008; flood → 1008; >maxPayload → 1009; handler crash → 1011; slow client → droppable skipped / 1013; shutdown → 1001. Never log payloads or audio.
+  Generic `subscribe` goes through a `ChannelAuthorizer`: `chat.`/`presence.` reserved; demo channels dev-only; default denies all.
+- **Chat**: membership checked in `ChatService` on every join/send/history (non-member and missing room → same 403; admins may add members, not read). Per-room `sequence` assigned atomically; `(roomId, senderId, clientMessageId)` is the idempotency key (retry → original ack, `duplicate: true`). Resume: `chat.join { lastSequence }` replays ≤ 100, else `too_many` + REST `afterSequence`. Live `chat.message`/typing/presence are droppable. Typing throttled per user per room (2 s), never stored. Presence counts connections per user; updates go only to room-mates. Per-user `chat.send` limit uses `RateLimitStore` with the realtime limit. Never log message text.
+- **Timing tests**: use `withFakeTime` (`tests/helpers/fake-time.ts`: mocked `setTimeout`/`Date`/`performance.now`) and assert exact timelines; real-time tests are only a few clearly named "(real timing smoke)" ones. `delay()` must stay on the global `setTimeout` (mock timers don't see `node:timers/promises`). Realtime tests prove "nothing else arrived" with a barrier message, not sleeps.
 - No enums or constructor parameter properties; use `as const` arrays/objects. Use `import type` for types.
 
 ## npm scripts
@@ -61,7 +68,7 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 | `npm run build` | `tsc` → `dist/` |
 | `npm start` | `node dist/server.js` |
 | `npm run typecheck` | `tsc --noEmit` for `src` and `tests` |
-| `npm test` | `tsx --test --test-concurrency=2 "tests/**/*.test.ts"` (limited parallelism keeps the Day 3 timer tests reliable) |
+| `npm test` | `tsx --test "tests/**/*.test.ts"` (full parallelism; timing tests use fake time) |
 | `npm run examples` | TypeScript fundamentals lessons |
 | `npm run examples:async` | Async/event-loop lessons (`-- <name>` for one) |
 | `npm run examples:ws` | Streams 50 simulated 20 ms audio frames to a running dev server (`-- <ws url>` to override) |
@@ -80,7 +87,7 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 - Rate limiting behind ngrok/cloud proxies: set `TRUST_PROXY_HOPS` correctly so `req.ip` is the real client.
 - Twilio Media Streams: `/ws/v1/twilio/media` path, `X-Twilio-Signature` on the upgrade, `event`-based message adapter (connected/start/media/mark/stop).
 - Twilio webhooks: `application/x-www-form-urlencoded` bodies; `X-Twilio-Signature` validation (HMAC-SHA1 over the exact **public URL** + sorted params, Auth Token) via a new `WebhookSignatureVerifier` + `TwilioWebhookProvider`.
-- Replace in-memory stores (doctor repository, idempotency, rate limit; WebSocket broadcasts via Redis pub/sub) with SQL Server / Redis behind the existing interfaces.
+- Replace in-memory stores (doctor + chat repositories → SQL Server; idempotency, rate limit, tickets, presence → Redis; WebSocket fan-out via Redis pub/sub) behind the existing interfaces. Full list: `docs/week-01-summary.md`.
 - Real JWT `AuthProvider` to replace the mock.
 
 ## Progress log
@@ -89,4 +96,5 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 - **Week 1 Day 3**: Async lab: event loop, sequential vs parallel, concurrency limiter, timeouts/cancellation, voice pipeline simulation, dev diagnostics, 66 tests.
 - **Week 1 Day 4**: REST + webhooks: Doctors CRUD with Zod/DTOs/pagination, RBAC with mock auth, rate limiting, request IDs, signed idempotent webhooks, OpenAPI docs; 135 tests passing.
 - **Week 1 Day 5**: WebSocket foundation (`ws`): secure upgrade, typed protocol + router, heartbeat, backpressure, limits, close codes, simulated audio stream, example client; 167 tests passing.
-- **Next: Week 1 Day 6**: mini project.
+- **Week 1 Day 6**: Deterministic timing tests (fake time, full parallelism, 10/10 runs); secure real-time chat: rooms/history REST, one-time WebSocket tickets, chat.join/leave/send/typing, idempotent sends, resume by sequence, presence, channel authorization, per-user rate limit, dev browser client `/dev/chat`; 214 tests passing. **Week 1 complete** (`docs/week-01-summary.md`).
+- **Next: Week 2**: SQL Server persistence (repositories behind the existing interfaces).

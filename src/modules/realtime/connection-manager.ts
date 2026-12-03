@@ -53,6 +53,11 @@ export class ConnectionManager {
     if (subscribers?.size === 0) this.channels.delete(channel);
   }
 
+  /** Connections currently subscribed to `channel` (a snapshot). */
+  subscribers(channel: string): RealtimeConnection[] {
+    return [...(this.channels.get(channel) ?? [])];
+  }
+
   /** Sends to every subscriber. Serialized once; skipped for clients that are behind. Returns deliveries. */
   broadcast(channel: string, data: unknown): number {
     const subscribers = this.channels.get(channel);

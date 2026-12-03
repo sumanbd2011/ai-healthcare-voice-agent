@@ -1,9 +1,10 @@
 import { createApp } from "./app.js";
 import { config, getLoggableConfig } from "./config/index.js";
-import { API_PREFIX, DOCS_PATH, REALTIME_PATH, SHUTDOWN_TIMEOUT_MS } from "./constants/app.js";
+import { API_PREFIX, DEV_CHAT_PATH, DOCS_PATH, REALTIME_PATH, SHUTDOWN_TIMEOUT_MS } from "./constants/app.js";
 import { createDependencies } from "./dependencies.js";
 import { seedDoctors } from "./modules/doctors/doctor.seed.js";
 import { createRealtimeServer } from "./modules/realtime/realtime.server.js";
+import { createAppMessageRouter } from "./realtime-router.js";
 import { logger } from "./utils/logger.js";
 
 const { host, port } = config.server;
@@ -30,6 +31,7 @@ const server = app.listen(port, host, (error?: Error) => {
   logger.info(`WebSocket   : ws://localhost:${port}${REALTIME_PATH}`);
   if (!config.isProduction) {
     logger.info(`API docs    : http://localhost:${port}${DOCS_PATH}`);
+    logger.info(`Dev chat    : http://localhost:${port}${DEV_CHAT_PATH}/`);
   }
   logger.info("Webhook providers enabled", { providers: [...deps.webhookProviders.keys()] });
   if (config.auth.mode === "mock") {
@@ -38,7 +40,7 @@ const server = app.listen(port, host, (error?: Error) => {
 });
 
 // WebSockets share the HTTP server's port: they arrive as HTTP "upgrade" requests.
-const realtime = createRealtimeServer(config, deps);
+const realtime = createRealtimeServer(config, deps, { router: createAppMessageRouter(config, deps) });
 realtime.attach(server);
 
 let isShuttingDown = false;

@@ -13,9 +13,10 @@ import {
   runVoiceTurn,
   VOICE_STAGE_DEPENDENCIES,
 } from "../../src/services/voice-pipeline.service.js";
-import { delay } from "../../src/utils/async.js";
+import { withFakeTime } from "../helpers/fake-time.js";
 
-// Short latencies keep the suite fast while staying well above timer jitter.
+// Runs on fake time: each simulated provider takes exactly its latency, so timelines
+// are exact virtual milliseconds and the suite is immune to machine load.
 const LATENCIES: StageLatencies = {
   stt: 60,
   patientContext: 40,
@@ -25,8 +26,19 @@ const LATENCIES: StageLatencies = {
   saveTranscript: 30,
 };
 
-const run = (strategy: PipelineStrategy, extra: Partial<Parameters<typeof runVoiceTurn>[0]> = {}) =>
-  runVoiceTurn({ strategy, latencies: LATENCIES, ...extra });
+type TurnOptions = Partial<Parameters<typeof runVoiceTurn>[0]>;
+
+/** Runs one turn on fake time. `abortAt` aborts the turn's signal at that virtual time. */
+const run = (strategy: PipelineStrategy, extra: TurnOptions = {}, abortAt?: { at: number; reason?: Error }) =>
+  withFakeTime(async (clock) => {
+    let signal = extra.signal;
+    if (abortAt) {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(abortAt.reason), abortAt.at);
+      signal = controller.signal;
+    }
+    return clock.run(runVoiceTurn({ strategy, latencies: LATENCIES, ...extra, ...(signal ? { signal } : {}) }));
+  });
 
 const firstEvent = (result: VoiceTurnResult, label: string, type: PipelineEvent["type"]) =>
   result.timeline.find((e) => e.label === label && e.type === type);
@@ -73,7 +85,7 @@ describe("Voice pipeline: dependency rules are never violated", () => {
     const llmEnd = firstEvent(result, "LLM response", "end");
     const tts1Start = firstEvent(result, "text-to-speech #1", "start");
     assert.ok(llmStart && llmEnd && tts1Start);
-    assert.ok(tts1Start.atMs >= llmStart.atMs + LATENCIES.llmFirstSentence - 5, "TTS #1 needs LLM sentence 1");
+    assert.equal(tts1Start.atMs, llmStart.atMs + LATENCIES.llmFirstSentence, "TTS #1 starts the moment LLM sentence 1 exists");
     assert.ok(tts1Start.atMs < llmEnd.atMs, "TTS #1 should overlap the remaining LLM generation");
   });
 });
@@ -92,12 +104,17 @@ describe("Voice pipeline: concurrency where it is allowed", () => {
   });
 
   it("streaming has the lowest time-to-first-audio, sequential the highest", async () => {
-    const { comparison } = await compareVoicePipelineStrategies({ latencies: LATENCIES });
+    const { comparison } = await withFakeTime((clock) => clock.run(compareVoicePipelineStrategies({ latencies: LATENCIES })));
     const firstAudio = (strategy: PipelineStrategy) =>
       comparison.find((c) => c.strategy === strategy)?.timeToFirstAudioMs ?? Number.POSITIVE_INFINITY;
 
     assert.ok(firstAudio("streaming") < firstAudio("concurrent"), JSON.stringify(comparison));
     assert.ok(firstAudio("concurrent") < firstAudio("sequential"), JSON.stringify(comparison));
+    // Exact with fake time: sequential 60+40+160+40, concurrent max(60,40)+160+40, streaming 60+80+40
+    assert.deepEqual(
+      [firstAudio("sequential"), firstAudio("concurrent"), firstAudio("streaming")],
+      [300, 260, 180],
+    );
   });
 });
 
@@ -146,13 +163,12 @@ describe("Voice pipeline: failure handling", () => {
 
 describe("Voice pipeline: cancellation", () => {
   it("aborting the signal cancels the turn and stops later stages", async () => {
-    const controller = new AbortController();
-    setTimeout(() => controller.abort(new Error("Caller hung up")), 100); // during the LLM stage
-    const result = await run("streaming", { signal: controller.signal });
+    // 100 ms is during the LLM stage
+    const result = await run("streaming", {}, { at: 100, reason: new Error("Caller hung up") });
 
     assert.equal(result.status, "cancelled");
     assert.match(result.error ?? "", /Caller hung up/);
-    assert.ok(result.totalDurationMs < 100 + 60, `stopped promptly (${result.totalDurationMs} ms)`);
+    assert.equal(result.totalDurationMs, 100, "stopped at the moment of the abort");
     assert.equal(stageEvents(result, "tts", "end").length, 0);
   });
 
@@ -163,11 +179,13 @@ describe("Voice pipeline: cancellation", () => {
   });
 
   it("leaves no background work running after it returns", async () => {
-    const controller = new AbortController();
-    setTimeout(() => controller.abort(), 20);
-    const result = await run("concurrent", { signal: controller.signal });
-    const eventsAtReturn = result.timeline.length;
-    await delay(150);
-    assert.equal(result.timeline.length, eventsAtReturn, "no events should be recorded after the turn returned");
+    await withFakeTime(async (clock) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 20);
+      const result = await clock.run(runVoiceTurn({ strategy: "concurrent", latencies: LATENCIES, signal: controller.signal }));
+      const eventsAtReturn = result.timeline.length;
+      await clock.advance(500); // longer than the whole uncancelled turn
+      assert.equal(result.timeline.length, eventsAtReturn, "no events should be recorded after the turn returned");
+    });
   });
 });

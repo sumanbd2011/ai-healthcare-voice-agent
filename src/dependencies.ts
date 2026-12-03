@@ -2,8 +2,16 @@ import type { AppConfig } from "./interfaces/app-config.interface.js";
 import type { AuthProvider } from "./interfaces/auth.interface.js";
 import type { IdempotencyStore } from "./interfaces/idempotency.interface.js";
 import { InMemoryRateLimitStore, type RateLimitStore } from "./middleware/rate-limit.middleware.js";
+import { PresenceTracker } from "./modules/chat/chat-presence.js";
+import {
+  InMemoryChatMessageRepository,
+  InMemoryChatRoomRepository,
+  type ChatMessageRepository,
+  type ChatRoomRepository,
+} from "./modules/chat/chat.repository.js";
 import { InMemoryDoctorRepository, type DoctorRepository } from "./modules/doctors/doctor.repository.js";
 import { ConnectionManager } from "./modules/realtime/connection-manager.js";
+import { InMemoryRealtimeTicketStore, type RealtimeTicketStore } from "./modules/realtime/realtime-ticket.store.js";
 import { createDefaultWebhookHandlers, type WebhookHandlerRegistry } from "./modules/webhooks/webhook-handlers.js";
 import { createWebhookProviders, type WebhookProviderRegistry } from "./modules/webhooks/webhook-providers.js";
 import { createAuthProvider } from "./services/auth/auth-providers.js";
@@ -23,6 +31,12 @@ export interface AppDependencies {
   readonly webhookHandlers: WebhookHandlerRegistry;
   /** Live WebSocket connections and channel subscriptions (this instance only). */
   readonly connectionManager: ConnectionManager;
+  readonly chatRoomRepository: ChatRoomRepository;
+  readonly chatMessageRepository: ChatMessageRepository;
+  /** One-time WebSocket tickets (POST /api/v1/realtime/tickets → ?ticket=). */
+  readonly realtimeTicketStore: RealtimeTicketStore;
+  /** Which users have an open chat connection (this instance only). */
+  readonly presenceTracker: PresenceTracker;
 }
 
 export function createDependencies(appConfig: AppConfig, overrides: Partial<AppDependencies> = {}): AppDependencies {
@@ -34,5 +48,9 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
     webhookProviders: overrides.webhookProviders ?? createWebhookProviders(appConfig),
     webhookHandlers: overrides.webhookHandlers ?? createDefaultWebhookHandlers(),
     connectionManager: overrides.connectionManager ?? new ConnectionManager(),
+    chatRoomRepository: overrides.chatRoomRepository ?? new InMemoryChatRoomRepository(),
+    chatMessageRepository: overrides.chatMessageRepository ?? new InMemoryChatMessageRepository(),
+    realtimeTicketStore: overrides.realtimeTicketStore ?? new InMemoryRealtimeTicketStore(),
+    presenceTracker: overrides.presenceTracker ?? new PresenceTracker(),
   };
 }

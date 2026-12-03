@@ -7,6 +7,16 @@ import { ROLES } from "../../interfaces/auth.interface.js";
 import { REQUEST_ID_HEADER } from "../../middleware/request-context.middleware.js";
 import { DEV_USER_ID_HEADER, DEV_USER_ROLES_HEADER } from "../../services/auth/auth-providers.js";
 import { uuidParamsSchema } from "../../utils/common-schemas.js";
+import { MAX_HISTORY_LIMIT, MAX_ROOMS_PAGE_SIZE } from "../chat/chat.constants.js";
+import {
+  addMembersBodySchema,
+  chatHistoryResponseSchema,
+  chatMessageResponseSchema,
+  chatRoomResponseSchema,
+  createRoomBodySchema,
+  historyQuerySchema,
+  listRoomsQuerySchema,
+} from "../chat/chat.schemas.js";
 import { MAX_DOCTOR_PAGE_SIZE } from "../doctors/doctor.constants.js";
 import {
   createDoctorBodySchema,
@@ -31,6 +41,11 @@ const componentSchemas = [
   doctorResponseSchema,
   internalWebhookEventSchema,
   webhookResultSchema,
+  createRoomBodySchema,
+  addMembersBodySchema,
+  chatRoomResponseSchema,
+  chatMessageResponseSchema,
+  chatHistoryResponseSchema,
 ] as const;
 
 // "input" = what clients SEND (fields with defaults become optional).
@@ -188,17 +203,20 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         "A JWT bearer scheme will replace these headers later.",
         "",
         `**WebSocket** (OpenAPI cannot model it): \`ws://<host>${REALTIME_PATH}\`.`,
-        "Send the same auth headers on the upgrade request; a browser Origin must be an allowed CORS origin.",
+        "Authenticate with the same headers on the upgrade request, or (browsers) with `?ticket=` from `POST /realtime/tickets`.",
+        "A browser Origin must be an allowed CORS origin or this server itself.",
         "Messages are JSON `{ type, id?, payload }`.",
-        "Client → server: `ping`, `echo`, `subscribe`, `unsubscribe`, `audio.simulated`.",
-        "Server → client: `welcome`, `pong`, `echo`, `subscribed`, `unsubscribed`, `channel.message`, `audio.ack`, `error`.",
-        "Live connections (dev only): `GET /api/v1/diagnostics/realtime`. Full protocol: docs/week-01-day-05.md.",
+        "Client → server: `ping`, `echo`, `subscribe`, `unsubscribe`, `audio.simulated`, `chat.join`, `chat.leave`, `chat.send`, `chat.typing`.",
+        "Server → client: `welcome`, `pong`, `echo`, `subscribed`, `unsubscribed`, `channel.message`, `audio.ack`, `chat.joined`, `chat.left`, `chat.message`, `chat.ack`, `chat.typing`, `presence.update`, `error`.",
+        "Live connections (dev only): `GET /api/v1/diagnostics/realtime`. Protocol: docs/week-01-day-05.md and docs/week-01-day-06.md.",
       ].join("\n"),
     },
     servers: [{ url: API_PREFIX }],
     tags: [
       { name: "Doctors", description: "Doctor directory (in-memory store for now)" },
       { name: "Webhooks", description: "Signed machine-to-machine callbacks" },
+      { name: "Chat", description: "Rooms and message history (live messages use the WebSocket)" },
+      { name: "Realtime", description: "WebSocket authentication for browsers" },
     ],
     paths: {
       "/doctors": {
@@ -291,6 +309,123 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
             401: errorRef("Unauthorized"),
             403: errorRef("Forbidden"),
             404: errorRef("NotFound"),
+          },
+        },
+      },
+      "/chat/rooms": {
+        get: {
+          tags: ["Chat"],
+          summary: "List my chat rooms (newest first, paginated)",
+          description: `Only rooms the caller is a member of. pageSize is capped at ${MAX_ROOMS_PAGE_SIZE}.`,
+          security: doctorSecurity,
+          parameters: parametersFrom(listRoomsQuerySchema, "query"),
+          responses: {
+            200: {
+              description: "One page of rooms",
+              content: json(
+                successEnvelope({ type: "array", items: ref(chatRoomResponseSchema) }, { pagination: { $ref: "#/components/schemas/Pagination" } }),
+              ),
+            },
+            401: errorRef("Unauthorized"),
+            422: errorRef("ValidationError"),
+          },
+        },
+        post: {
+          tags: ["Chat"],
+          summary: "Create a room (the creator becomes a member)",
+          description: "direct: exactly one other member, one room per pair (409 if it exists). group: up to 50 members.",
+          security: doctorSecurity,
+          requestBody: { required: true, content: json(ref(createRoomBodySchema)) },
+          responses: {
+            201: { description: "Created", content: json(successEnvelope(ref(chatRoomResponseSchema))) },
+            400: errorRef("BadRequest"),
+            401: errorRef("Unauthorized"),
+            409: errorRef("Conflict"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/chat/rooms/{id}": {
+        parameters: idParameters,
+        get: {
+          tags: ["Chat"],
+          summary: "Get a room",
+          description: "Members only. Non-members get 403 whether or not the room exists.",
+          security: doctorSecurity,
+          responses: {
+            200: { description: "The room", content: json(successEnvelope(ref(chatRoomResponseSchema))) },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+          },
+        },
+      },
+      "/chat/rooms/{id}/members": {
+        parameters: idParameters,
+        post: {
+          tags: ["Chat"],
+          summary: "Add members to a group room",
+          description: "Existing members or admins. Direct rooms can't change (400). Admins get 404 for a missing room.",
+          security: doctorSecurity,
+          requestBody: { required: true, content: json(ref(addMembersBodySchema)) },
+          responses: {
+            200: { description: "The updated room", content: json(successEnvelope(ref(chatRoomResponseSchema))) },
+            400: errorRef("BadRequest"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/chat/rooms/{id}/messages": {
+        parameters: idParameters,
+        get: {
+          tags: ["Chat"],
+          summary: "Message history (cursor-based)",
+          description: [
+            "Members only. Items are always oldest first.",
+            "No cursor: the newest messages. `beforeSequence=N`: older ones. `afterSequence=N`: newer ones (resume).",
+            `Follow \`nextCursor\` for the next page in the same direction. limit ≤ ${MAX_HISTORY_LIMIT}.`,
+          ].join("\n"),
+          security: doctorSecurity,
+          parameters: parametersFrom(historyQuerySchema, "query"),
+          responses: {
+            200: { description: "One page of messages", content: json(successEnvelope(ref(chatHistoryResponseSchema))) },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/realtime/tickets": {
+        post: {
+          tags: ["Realtime"],
+          summary: "Get a one-time WebSocket ticket",
+          description: [
+            "For browsers, which can't set headers on a WebSocket upgrade.",
+            "Open `websocketPath` within `expiresInMs`; the upgrade consumes the ticket (reuse or expiry → 401).",
+            "The response is `Cache-Control: no-store`.",
+          ].join("\n"),
+          security: doctorSecurity,
+          responses: {
+            201: {
+              description: "Ticket issued",
+              content: json(
+                successEnvelope({
+                  type: "object",
+                  required: ["ticket", "expiresAt", "expiresInMs", "websocketPath"],
+                  properties: {
+                    ticket: { type: "string", pattern: "^rt_[A-Za-z0-9_-]{43}$" },
+                    expiresAt: { type: "string", format: "date-time" },
+                    expiresInMs: { type: "integer", example: 30000 },
+                    websocketPath: { type: "string", example: `${REALTIME_PATH}?ticket=rt_...` },
+                  },
+                }),
+              ),
+            },
+            401: errorRef("Unauthorized"),
+            429: errorRef("TooManyRequests"),
           },
         },
       },

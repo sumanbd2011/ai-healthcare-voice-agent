@@ -11,39 +11,55 @@ import {
   TimeoutError,
   withTimeout,
 } from "../../src/utils/async.js";
-import { startStopwatch } from "../../src/utils/timing.js";
-import { TIMER_TOLERANCE_MS } from "../helpers/timing.js";
+import { withFakeTime } from "../helpers/fake-time.js";
+
+// Fake time: "elapsed" below is exact virtual milliseconds, so the tests can assert
+// precisely WHEN something settled (e.g. at the timeout, not after the slow task).
 
 describe("delay", () => {
-  it("resolves after the requested time", async () => {
-    const sw = startStopwatch();
-    await delay(30);
-    assert.ok(sw.elapsed() >= 25);
+  it("resolves after exactly the requested time, not before", async () => {
+    await withFakeTime(async (clock) => {
+      let resolved = false;
+      void delay(30).then(() => (resolved = true));
+      await clock.advance(29);
+      assert.equal(resolved, false, "still pending at 29 ms");
+      await clock.advance(1);
+      assert.equal(resolved, true, "resolved at 30 ms");
+    });
   });
 
   it("rejects with an AbortError as soon as the signal aborts", async () => {
-    const controller = new AbortController();
-    const sw = startStopwatch();
-    setTimeout(() => controller.abort(), 20);
+    await withFakeTime(async (clock) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 20);
 
-    await assert.rejects(delay(1_000, controller.signal), (error: unknown) => isAbortError(error));
-    assert.ok(sw.elapsed() < 20 + TIMER_TOLERANCE_MS, "should not wait for the full delay");
+      await assert.rejects(clock.run(delay(1_000, controller.signal)), (error: unknown) => isAbortError(error));
+      assert.equal(clock.now, 20, "should not wait for the full delay");
+    });
+  });
+
+  it("rejects immediately for an already-aborted signal", async () => {
+    await assert.rejects(delay(1_000, AbortSignal.abort()), (error: unknown) => isAbortError(error));
   });
 });
 
 describe("withTimeout (Promise.race)", () => {
   it("resolves with the value when the promise is fast enough", async () => {
-    assert.equal(await withTimeout(delay(10).then(() => "ok"), 200), "ok");
+    await withFakeTime(async (clock) => {
+      assert.equal(await clock.run(withTimeout(delay(10).then(() => "ok"), 200)), "ok");
+      assert.equal(clock.now, 10);
+    });
   });
 
   it("rejects with TimeoutError when the promise is too slow", async () => {
-    const sw = startStopwatch();
-    await assert.rejects(withTimeout(delay(500), 30), (error: unknown) => {
-      assert.ok(error instanceof TimeoutError);
-      assert.equal(error.timeoutMs, 30);
-      return true;
+    await withFakeTime(async (clock) => {
+      await assert.rejects(clock.run(withTimeout(delay(500), 30)), (error: unknown) => {
+        assert.ok(error instanceof TimeoutError);
+        assert.equal(error.timeoutMs, 30);
+        return true;
+      });
+      assert.equal(clock.now, 30, "gave up at the timeout, not after 500 ms");
     });
-    assert.ok(sw.elapsed() < 30 + TIMER_TOLERANCE_MS);
   });
 
   it("propagates the original rejection when it happens before the timeout", async () => {
@@ -53,31 +69,40 @@ describe("withTimeout (Promise.race)", () => {
 
 describe("runWithTimeout (real cancellation)", () => {
   it("aborts the task's signal with a TimeoutError on timeout", async () => {
-    let taskSignal: AbortSignal | undefined;
-    await assert.rejects(
-      runWithTimeout((signal) => {
-        taskSignal = signal;
-        return delay(1_000, signal);
-      }, 30),
-      (error: unknown) => isTimeoutError(error),
-    );
-    assert.equal(taskSignal?.aborted, true);
-    assert.ok(isTimeoutError(taskSignal?.reason));
+    await withFakeTime(async (clock) => {
+      let taskSignal: AbortSignal | undefined;
+      await assert.rejects(
+        clock.run(
+          runWithTimeout((signal) => {
+            taskSignal = signal;
+            return delay(1_000, signal);
+          }, 30),
+        ),
+        (error: unknown) => isTimeoutError(error),
+      );
+      assert.equal(clock.now, 30);
+      assert.equal(taskSignal?.aborted, true);
+      assert.ok(isTimeoutError(taskSignal?.reason));
+    });
   });
 
   it("stops waiting even if the task ignores its signal", async () => {
-    const sw = startStopwatch();
-    await assert.rejects(runWithTimeout(() => delay(300), 30), TimeoutError);
-    assert.ok(sw.elapsed() < 30 + TIMER_TOLERANCE_MS);
+    await withFakeTime(async (clock) => {
+      await assert.rejects(clock.run(runWithTimeout(() => delay(300), 30)), TimeoutError);
+      assert.equal(clock.now, 30);
+    });
   });
 
   it("cancels the task when the parent signal aborts, with the parent's reason", async () => {
-    const parent = new AbortController();
-    setTimeout(() => parent.abort(new Error("caller hung up")), 20);
-    await assert.rejects(
-      runWithTimeout((signal) => delay(1_000, signal), 5_000, { signal: parent.signal }),
-      /caller hung up/,
-    );
+    await withFakeTime(async (clock) => {
+      const parent = new AbortController();
+      setTimeout(() => parent.abort(new Error("caller hung up")), 20);
+      await assert.rejects(
+        clock.run(runWithTimeout((signal) => delay(1_000, signal), 5_000, { signal: parent.signal })),
+        /caller hung up/,
+      );
+      assert.equal(clock.now, 20);
+    });
   });
 
   it("rejects immediately if the parent signal is already aborted", async () => {
@@ -96,19 +121,35 @@ describe("runWithTimeout (real cancellation)", () => {
   });
 
   it("returns the value when the task finishes in time", async () => {
-    assert.equal(await runWithTimeout((signal) => delay(10, signal).then(() => 42), 500), 42);
+    await withFakeTime(async (clock) => {
+      assert.equal(await clock.run(runWithTimeout((signal) => delay(10, signal).then(() => 42), 500)), 42);
+    });
   });
 });
 
 describe("createDeadline and raceWithSignal", () => {
   it("dispose() clears the timer so the deadline never fires", async () => {
-    const deadline = createDeadline(20);
-    deadline.dispose();
-    await delay(50);
-    assert.equal(deadline.signal.aborted, false);
+    await withFakeTime(async (clock) => {
+      const deadline = createDeadline(20);
+      deadline.dispose();
+      await clock.advance(50);
+      assert.equal(deadline.signal.aborted, false);
+    });
+  });
+
+  it("without dispose() the deadline fires at exactly timeoutMs", async () => {
+    await withFakeTime(async (clock) => {
+      const deadline = createDeadline(20);
+      await clock.advance(19);
+      assert.equal(deadline.signal.aborted, false);
+      await clock.advance(1);
+      assert.ok(isTimeoutError(deadline.signal.reason));
+    });
   });
 
   it("raceWithSignal rejects immediately for an already-aborted signal", async () => {
-    await assert.rejects(raceWithSignal(delay(50), AbortSignal.abort(new Error("stop"))), /stop/);
+    await withFakeTime(async () => {
+      await assert.rejects(raceWithSignal(delay(50), AbortSignal.abort(new Error("stop"))), /stop/);
+    });
   });
 });

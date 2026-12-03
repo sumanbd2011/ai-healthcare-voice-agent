@@ -3,7 +3,7 @@ import express, { type Express } from "express";
 import helmet from "helmet";
 
 import { config } from "./config/index.js";
-import { API_PREFIX, DOCS_PATH, REQUEST_BODY_LIMIT, WEBHOOK_PATH } from "./constants/app.js";
+import { API_PREFIX, DEV_CHAT_PATH, DOCS_PATH, REQUEST_BODY_LIMIT, WEBHOOK_PATH } from "./constants/app.js";
 import { getRoot } from "./controllers/system.controller.js";
 import { createDependencies, type AppDependencies } from "./dependencies.js";
 import type { AppConfig } from "./interfaces/app-config.interface.js";
@@ -12,6 +12,7 @@ import { notFoundHandler } from "./middleware/not-found.middleware.js";
 import { createRateLimiter } from "./middleware/rate-limit.middleware.js";
 import { REQUEST_ID_HEADER, requestContext } from "./middleware/request-context.middleware.js";
 import { requestLogger } from "./middleware/request-logger.middleware.js";
+import { createDevChatRouter } from "./modules/dev-chat/dev-chat.routes.js";
 import { createDocsRouter } from "./modules/docs/docs.routes.js";
 import { createWebhookRouter } from "./modules/webhooks/webhook.routes.js";
 import { WebhookService } from "./modules/webhooks/webhook.service.js";
@@ -57,9 +58,11 @@ export function createApp(
   );
   app.use(requestLogger);
 
-  // 3. Development-only API docs (before the rate limiter: Swagger UI loads many assets).
+  // 3. Development-only API docs and chat test client (before the rate limiter: they load
+  //    static assets). Neither route exists in production.
   if (!appConfig.isProduction) {
     app.use(DOCS_PATH, createDocsRouter(appConfig));
+    app.use(DEV_CHAT_PATH, createDevChatRouter());
   }
 
   // 4. Rate limiting, before body parsing so rejected requests cost as little as possible.

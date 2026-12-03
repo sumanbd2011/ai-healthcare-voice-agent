@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dev chat (development only)</title>
+    <link rel="stylesheet" href="/dev/chat/chat.css" />
+    <!-- External module script only: no inline JS, so the default Helmet CSP stays as-is. -->
+    <script type="module" src="/dev/chat/chat.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong>Dev chat</strong>
+      <span class="warning">Development only. Fictional users, in-memory data. Never type real patient information.</span>
+    </header>
+
+    <main>
+      <section class="panel" id="session-panel">
+        <h2>1. Who are you?</h2>
+        <label>Mock user
+          <select id="user-preset">
+            <option value="patient-1|patient">patient-1 (patient)</option>
+            <option value="patient-2|patient">patient-2 (patient)</option>
+            <option value="doctor-1|doctor">doctor-1 (doctor)</option>
+            <option value="admin-1|admin">admin-1 (admin)</option>
+          </select>
+        </label>
+        <div class="row">
+          <button id="connect-btn" type="button">Connect</button>
+          <button id="disconnect-btn" type="button" disabled>Simulate disconnect</button>
+        </div>
+        <p>Status: <span id="status" class="status offline">disconnected</span></p>
+
+        <h2>2. Rooms</h2>
+        <button id="refresh-rooms-btn" type="button" disabled>Refresh my rooms</button>
+        <ul id="room-list" class="room-list"></ul>
+
+        <form id="create-room-form" class="stack">
+          <h3>Create a room</h3>
+          <input id="room-name" placeholder="Room name" maxlength="100" required />
+          <select id="room-type">
+            <option value="group">group</option>
+            <option value="direct">direct</option>
+          </select>
+          <input id="room-members" placeholder="Other members, comma-separated (e.g. doctor-1)" />
+          <button type="submit" disabled>Create</button>
+        </form>
+
+        <form id="add-members-form" class="stack">
+          <h3>Add members to the open room</h3>
+          <input id="add-member-ids" placeholder="user IDs, comma-separated" />
+          <button type="submit" disabled>Add</button>
+        </form>
+      </section>
+
+      <section class="panel chat" id="chat-panel">
+        <h2 id="room-title">3. Open a room</h2>
+        <ul id="members" class="members"></ul>
+        <ol id="messages" class="messages"></ol>
+        <p id="typing" class="typing"></p>
+        <form id="send-form" class="row">
+          <input id="message-text" placeholder="Type a message (1-2000 characters)" maxlength="2000" autocomplete="off" disabled />
+          <button type="submit" disabled>Send</button>
+        </form>
+      </section>
+
+      <section class="panel" id="log-panel">
+        <h2>Protocol log</h2>
+        <ol id="log" class="log"></ol>
+      </section>
+    </main>
+  </body>
+</html>

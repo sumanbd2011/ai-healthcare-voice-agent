@@ -1,5 +1,5 @@
 const SENSITIVE_KEY_PATTERN =
-  /pass(word)?|secret|token|api[-_]?key|authorization|cookie|credential|private[-_]?key|signature/i;
+  /pass(word)?|secret|token|tickets?$|api[-_]?key|authorization|cookie|credential|private[-_]?key|signature/i;
 
 export const REDACTED = "[REDACTED]";
 

@@ -71,6 +71,7 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
         min: 16 * 1024,
         max: 64 * 1024 * 1024,
       }),
+      ticketTtlMs: env.integer("REALTIME_TICKET_TTL_MS", { defaultValue: 30_000, min: 1_000, max: 300_000 }),
     }),
   };
 
@@ -120,6 +121,7 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
       maxMessageBytes: appConfig.realtime.maxMessageBytes,
       rateLimit: `${appConfig.realtime.rateLimit.maxMessages} messages / ${appConfig.realtime.rateLimit.windowMs} ms`,
       heartbeatIntervalMs: appConfig.realtime.heartbeatIntervalMs,
+      ticketTtlMs: appConfig.realtime.ticketTtlMs,
     },
   };
 }

@@ -35,5 +35,8 @@ export const DEV_WEBHOOK_SIGNING_SECRET = "dev-only-insecure-webhook-secret-do-n
 /** WebSocket endpoint (HTTP upgrade), versioned like the REST API. */
 export const REALTIME_PATH = `/ws/${API_VERSION}/realtime` as const;
 
+/** Development-only browser chat client (static files in public/dev-chat). */
+export const DEV_CHAT_PATH = "/dev/chat";
+
 /** How long graceful shutdown may take before the process is force-exited. */
 export const SHUTDOWN_TIMEOUT_MS = 10_000;
