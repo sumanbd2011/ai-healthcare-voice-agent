@@ -1,0 +1,15 @@
+import type { Migration } from "kysely/migration";
+
+import * as createDoctors from "./2026_12_03_001_create_doctors.js";
+
+/**
+ * Every migration, by name. Kysely runs them in alphabetical order of the name, which is
+ * why names start with a date and a sequence number (yyyy_mm_dd_nnn_description).
+ *
+ * The list is explicit (not a folder scan) so that it is type-checked, survives the build
+ * into dist/ unchanged, and works the same on Windows and Linux. Add new migrations at
+ * the end; never rename or remove one that has run anywhere.
+ */
+export const migrations: Readonly<Record<string, Migration>> = Object.freeze({
+  "2026_12_03_001_create_doctors": createDoctors,
+});

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { PRODUCTION_DB_ENV } from "../helpers/production-env.js";
+
 process.env["LOG_LEVEL"] = "error";
 const { InMemoryChatMessageRepository, InMemoryChatRoomRepository } = await import("../../src/modules/chat/chat.repository.js");
 const { PresenceTracker } = await import("../../src/modules/chat/chat-presence.js");
@@ -132,7 +134,7 @@ describe("PresenceTracker", () => {
 describe("Channel authorization", () => {
   it("development allows demo channels but never reserved prefixes; production denies all", () => {
     const dev = createChannelAuthorizer(loadConfig({ NODE_ENV: "development" }));
-    const prod = createChannelAuthorizer(loadConfig({ NODE_ENV: "production", CORS_ORIGIN: "https://app.example.com" }));
+    const prod = createChannelAuthorizer(loadConfig({ NODE_ENV: "production", CORS_ORIGIN: "https://app.example.com", ...PRODUCTION_DB_ENV }));
     assert.equal(dev(ALICE, "calls"), true);
     assert.equal(dev(ALICE, "chat.room.123"), false);
     assert.equal(dev(ALICE, "presence.alice"), false);

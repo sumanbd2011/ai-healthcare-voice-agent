@@ -6,6 +6,7 @@ import { after, before, describe, it } from "node:test";
 import type { Express } from "express";
 
 import type { ApiErrorResponse, ApiSuccessResponse } from "../../src/types/api-response.types.js";
+import { PRODUCTION_DB_ENV } from "../helpers/production-env.js";
 
 // Keep request logs out of the test output. Must be set before the config module loads,
 // which is why the app is imported dynamically below.
@@ -97,6 +98,7 @@ describe("Diagnostics API (production)", () => {
       NODE_ENV: "production",
       CORS_ORIGIN: "https://app.example.com",
       LOG_LEVEL: "error",
+      ...PRODUCTION_DB_ENV,
     });
     ({ server, baseUrl } = await startServer(createApp(productionConfig)));
   });

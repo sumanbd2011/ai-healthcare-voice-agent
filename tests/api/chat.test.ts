@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 
 import { request } from "../helpers/http.js";
+import { PRODUCTION_DB_ENV } from "../helpers/production-env.js";
 import { asUser, startRealtimeTestServer, type RealtimeTestServer } from "../helpers/realtime-server.js";
 
 process.env["LOG_LEVEL"] = "error";
@@ -225,7 +226,7 @@ describe("Dev chat client (development)", () => {
 describe("Production restrictions", () => {
   let server: RealtimeTestServer;
   before(async () => {
-    server = await startRealtimeTestServer({ env: { NODE_ENV: "production", CORS_ORIGIN: "https://app.example.com" } });
+    server = await startRealtimeTestServer({ env: { NODE_ENV: "production", CORS_ORIGIN: "https://app.example.com", ...PRODUCTION_DB_ENV } });
   });
   after(() => server.close());
 

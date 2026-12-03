@@ -7,7 +7,8 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 - Windows 11, Node.js (v26), TypeScript `strict` (+ `noUncheckedIndexedAccess`, `verbatimModuleSyntax`), ES Modules (`.js` import specifiers)
 - Express 5, Zod 4, Helmet, CORS, swagger-ui-express, dotenv, `ws` (plain WebSocket, chosen because Twilio Media Streams is plain WebSocket)
 - Tests: `node:test` + `node:assert/strict`, run through `tsx`
-- **Not integrated yet** (do not add unless the step asks): SQL Server, OpenAI, Deepgram, ElevenLabs, Twilio
+- SQL Server via **Kysely** (`MssqlDialect`: tedious driver + tarn pool), migrations with Kysely's `Migrator` (`kysely/migration`). Connection, health checks and migrations only: **no repository uses SQL yet** (Week 2 Day 2+)
+- **Not integrated yet** (do not add unless the step asks): OpenAI, Deepgram, ElevenLabs, Twilio
 
 ## Folder structure
 | Path | Purpose |
@@ -20,7 +21,8 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 | `src/constants/` | App constants, HTTP status codes, error codes |
 | `src/interfaces/`, `src/types/` | Shared interfaces/types (`express.d.ts` adds `req.auth`, `req.validated`) |
 | `src/middleware/` | Request context, logging, auth, rate limit, validation, 404/405/415, error handler |
-| `src/routes/` | `/api/v1` router (system routes + module routers) |
+| `src/routes/` | `/api/v1` router (system routes, `health.routes.ts` = `/health/live` + `/health/ready`, module routers) |
+| `src/infrastructure/database/` | `createDatabase` (Kysely + pool), `pingDatabase`, `createDatabaseHealthCheck`, `database.types.ts` (Kysely table types, PascalCase columns), `describeDatabaseError` (classified, secret-free), `waitForDatabase` (startup retry/backoff), `migrator.ts`, `migrate.cli.ts`, `migrations/` (explicit ordered list in `index.ts`) |
 | `src/controllers/` | System (root/health/info) controller |
 | `src/services/` | Day 3 async services, auth providers, idempotency store |
 | `src/repositories/` | Generic `InMemoryRepository` |
@@ -33,7 +35,7 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 | `src/modules/docs/` | OpenAPI 3.1 generated from Zod + Swagger UI (dev only) |
 | `src/modules/diagnostics/` | Async/event-loop demo endpoints (dev only) |
 | `src/examples/` | Runnable lessons (TypeScript fundamentals, async, realtime ws client) |
-| `tests/` | `api/`, `services/`, `utils/` tests + `helpers/` (`fake-time.ts`, `ws-client.ts`, `realtime-server.ts`); own `tests/tsconfig.json` (not emitted) |
+| `tests/` | `api/`, `services/`, `utils/` unit/API tests (no DB) + `integration/` (SQL Server, `VoiceAgentTest` only) + `helpers/` (`fake-time.ts`, `ws-client.ts`, `realtime-server.ts`, `production-env.ts`, `integration.ts`, `capture-output.ts`); own `tests/tsconfig.json` (not emitted) |
 | `docs/` | One beginner-friendly guide per step: `week-XX-day-YY.md`; `week-01-summary.md` |
 
 ## Conventions (follow these)
@@ -42,13 +44,17 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 - **Errors**: throw `AppError` (static helpers: `badRequest`, `validation`, `unauthorized`, `forbidden`, `notFound`, `conflict`, `methodNotAllowed`, `unsupportedMediaType`, `tooManyRequests`, `invalidSignature`, `internal`) with codes from `constants/error-codes.ts`.
   `createErrorHandler(appConfig)` normalizes everything; stack only for 5xx outside production; unknown errors get a generic message.
 - **Config**: read env only in `src/config/` via `EnvReader`; all issues collected, then `ConfigValidationError`. Secrets never echoed or logged (`getLoggableConfig`).
+- **Database config**: `DATA_PROVIDER` = `memory` (dev/test default; DB_* ignored) or `sqlserver` (production default and required). `config.database` is a discriminated union (`sqlServer` only when provider is sqlserver). `NODE_ENV=test` reads `TEST_DB_NAME` (must contain "test", differ from `DB_NAME`), never `DB_NAME`. `DB_HOST` is host/IP only (no `HOST\INSTANCE`). Production: `DB_ENCRYPT=true`, `DB_TRUST_SERVER_CERTIFICATE=false`. Production test fixtures spread `PRODUCTION_ENV` / `PRODUCTION_DB_ENV` (`tests/helpers/production-env.ts`).
+- **Database access**: the single Kysely instance is `deps.database` (created in `createDependencies` only for sqlserver; lazy, connects on first query). Never concatenate input into SQL; never pass user input to `sql.raw`/`sql.lit`/`sql.id`. Never log or return raw driver/SQL error text (may contain data): use `describeDatabaseError(...).code/message`. `server.ts`: `waitForDatabase` before listen (transient errors retried 0.5/1/2/4 s, permanent ones fail fast, exit 1); shutdown order WebSockets → HTTP → `database.destroy()`.
+- **Migrations**: TypeScript files in `src/infrastructure/database/migrations/` named `yyyy_mm_dd_nnn_description.ts`, each with `up` + `down`, registered in `migrations/index.ts`; plain T-SQL via the `sql` tag; named constraints (`PK_`/`UQ_`/`CK_`/`DF_`/`IX_`); never import app code; never edit one that has run. History table `dbo.SchemaMigrations`. Never run at app startup.
+- **Health**: `GET /health` unchanged; `/health/live` never touches dependencies; `/health/ready` runs `deps.healthChecks` (2 s timeout each) → 200 or 503 `SERVICE_UNAVAILABLE` with `details.checks` (reason codes only outside production). Add new dependencies as `HealthCheck`s.
 - **Logging**: `logger` from `utils/logger.ts` (structured, level-filtered, redacts sensitive keys, adds `requestId` automatically). Never log request bodies, query strings or PHI; log IDs.
 - **Request ID**: `requestContext` middleware (first in the chain) sets `X-Request-Id` and stores it in `AsyncLocalStorage`.
 - **Validation**: Zod schemas per route bundled as `{ params?, query?, body? }` → `validateRequest(schemas)`; read typed data with `getValidated(req, schemas)` (Express 5 `req.query` is read-only). All failures → `422 VALIDATION_ERROR` with `details.issues[]`. Bodies use `z.strictObject`.
 - **Entity / DTO / mapper**: entities never leave the service layer; controllers return DTOs built by explicit field copying (`doctor.mapper.ts`). DTO types are `z.output<typeof schema>`.
 - **Wiring**: stateful things live in `AppDependencies`; swap implementations there only. Tests call `createApp(loadConfig({...}), createDependencies(config, overrides))` on port 0.
 - **Dev-only routes**: `/api/v1/docs`, `/api/v1/diagnostics` and `/dev/chat` are mounted only when `!isProduction`.
-- **Middleware order** (`app.ts`): requestContext → helmet → cors → requestLogger → docs + dev chat (dev) → rate limiter (skips `/health`) → **webhooks (raw body, before `express.json`)** → body parsers → routes → 404 → error handler.
+- **Middleware order** (`app.ts`): requestContext → helmet → cors → requestLogger → docs + dev chat (dev) → rate limiter (skips `/health` and `/health/*`) → **webhooks (raw body, before `express.json`)** → body parsers → routes → 404 → error handler.
 - **Auth providers** receive only headers (`AuthRequest`), so HTTP routes and WebSocket upgrades share them.
 - **Auth**: `AUTH_MODE` = `mock` (dev default; `X-Dev-User-Id` / `X-Dev-User-Roles` headers) or `disabled` (prod default; always 401). Roles: patient, doctor, admin. `authorize(...roles)` on routes; ownership rules in services.
   Production guards: config rejects `AUTH_MODE=mock`, non-https CORS origins and the dev webhook secret; `MockAuthProvider` throws in production.
@@ -68,7 +74,9 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 | `npm run build` | `tsc` → `dist/` |
 | `npm start` | `node dist/server.js` |
 | `npm run typecheck` | `tsc --noEmit` for `src` and `tests` |
-| `npm test` | `tsx --test "tests/**/*.test.ts"` (full parallelism; timing tests use fake time) |
+| `npm test` | `tsx --test "tests/{api,services,utils}/**/*.test.ts"` (full parallelism; no database; timing tests use fake time) |
+| `npm run test:integration` | `tests/integration/**` against `TEST_DB_NAME`, one file at a time (shared DB); skips if `DB_HOST`/`DB_USER`/`DB_PASSWORD`/`TEST_DB_NAME` are missing |
+| `npm run db:migrate` / `db:migrate:down` / `db:status` | Migrate to latest / roll back one / list, on `DB_NAME` (`:test` variants use `TEST_DB_NAME`; separate scripts because PowerShell can swallow `--`) |
 | `npm run examples` | TypeScript fundamentals lessons |
 | `npm run examples:async` | Async/event-loop lessons (`-- <name>` for one) |
 | `npm run examples:ws` | Streams 50 simulated 20 ms audio frames to a running dev server (`-- <ws url>` to override) |
@@ -88,6 +96,8 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 - Twilio Media Streams: `/ws/v1/twilio/media` path, `X-Twilio-Signature` on the upgrade, `event`-based message adapter (connected/start/media/mark/stop).
 - Twilio webhooks: `application/x-www-form-urlencoded` bodies; `X-Twilio-Signature` validation (HMAC-SHA1 over the exact **public URL** + sorted params, Auth Token) via a new `WebhookSignatureVerifier` + `TwilioWebhookProvider`.
 - Replace in-memory stores (doctor + chat repositories → SQL Server; idempotency, rate limit, tickets, presence → Redis; WebSocket fan-out via Redis pub/sub) behind the existing interfaces. Full list: `docs/week-01-summary.md`.
+- SQL repositories: map SQL error 2627/2601 → 409, use `RowVersion` for optimistic concurrency, decide id generation (`NEWSEQUENTIALID()` + `OUTPUT inserted.Id` vs app UUIDs).
+- Production logins: separate migration login (DDL) from app login (`db_datareader`/`db_datawriter`); Entra ID / managed identity auth on Azure.
 - Real JWT `AuthProvider` to replace the mock.
 
 ## Progress log
@@ -97,4 +107,5 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 - **Week 1 Day 4**: REST + webhooks: Doctors CRUD with Zod/DTOs/pagination, RBAC with mock auth, rate limiting, request IDs, signed idempotent webhooks, OpenAPI docs; 135 tests passing.
 - **Week 1 Day 5**: WebSocket foundation (`ws`): secure upgrade, typed protocol + router, heartbeat, backpressure, limits, close codes, simulated audio stream, example client; 167 tests passing.
 - **Week 1 Day 6**: Deterministic timing tests (fake time, full parallelism, 10/10 runs); secure real-time chat: rooms/history REST, one-time WebSocket tickets, chat.join/leave/send/typing, idempotent sends, resume by sequence, presence, channel authorization, per-user rate limit, dev browser client `/dev/chat`; 214 tests passing. **Week 1 complete** (`docs/week-01-summary.md`).
-- **Next: Week 2**: SQL Server persistence (repositories behind the existing interfaces).
+- **Week 2 Day 1**: SQL Server data access foundation: Kysely + tedious pool, `DATA_PROVIDER`/`DB_*` config (test DB isolation, production rules), startup check with backoff and classified errors, `/health/live` + `/health/ready`, migrations CLI + first migration (`dbo.Doctors`), migrated VoiceAgentDev and VoiceAgentTest (up/down/up); 247 unit/API tests + 23 integration tests passing.
+- **Next: Week 2 Day 2**: Doctors on SQL Server (`SqlServerDoctorRepository` behind `DoctorRepository`, chosen by `DATA_PROVIDER`).

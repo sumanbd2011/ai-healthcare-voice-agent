@@ -40,6 +40,34 @@ export interface RealtimeConfig {
   readonly ticketTtlMs: number;
 }
 
+/** Connection settings for SQL Server (only present when DATA_PROVIDER=sqlserver). */
+export interface SqlServerConfig {
+  readonly host: string;
+  readonly port: number;
+  /** DB_NAME, or TEST_DB_NAME when NODE_ENV=test (tests can never reach the development database). */
+  readonly database: string;
+  readonly user: string;
+  /** Never logged, never returned. `getLoggableConfig` leaves it out. */
+  readonly password: string;
+  /** TLS on the wire. Required in production. */
+  readonly encrypt: boolean;
+  /** Accept a self-signed server certificate. Development only (rejected in production). */
+  readonly trustServerCertificate: boolean;
+  readonly pool: { readonly min: number; readonly max: number };
+  /** How long opening one connection (TCP + TLS + login) may take. */
+  readonly connectTimeoutMs: number;
+  /** How long one query may run before tedious cancels it. */
+  readonly requestTimeoutMs: number;
+}
+
+/**
+ * A discriminated union: `sqlServer` exists only when `provider` is "sqlserver",
+ * so TypeScript forces a check before anyone can read connection settings.
+ */
+export type DatabaseConfig =
+  | { readonly provider: "memory" }
+  | { readonly provider: "sqlserver"; readonly sqlServer: SqlServerConfig };
+
 /** Fully validated application configuration. Built once at startup and frozen. */
 export interface AppConfig {
   readonly appName: string;
@@ -53,4 +81,5 @@ export interface AppConfig {
   readonly rateLimit: RateLimitConfig;
   readonly webhooks: WebhookConfig;
   readonly realtime: RealtimeConfig;
+  readonly database: DatabaseConfig;
 }

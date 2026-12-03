@@ -65,6 +65,31 @@ export class EnvReader {
     return parsed;
   }
 
+  /** `true` or `false` (case-insensitive). Anything else is an issue, so typos like "ture" never pass silently. */
+  boolean(name: string, defaultValue: boolean): boolean {
+    const value = this.raw(name)?.toLowerCase();
+    if (value === undefined) return defaultValue;
+    if (value === "true") return true;
+    if (value === "false") return false;
+    this.issues.push(`${name} must be true or false`);
+    return defaultValue;
+  }
+
+  /** A required secret. Its value is never included in any message. */
+  secret(name: string): string {
+    const value = this.raw(name);
+    if (value === undefined) {
+      this.issues.push(`${name} is required`);
+      return "";
+    }
+    return value;
+  }
+
+  /** An optional plain value; `undefined` when not set. */
+  optionalString(name: string): string | undefined {
+    return this.raw(name);
+  }
+
   /** An optional secret. Its value is never included in any message. */
   optionalSecret(name: string, { minLength }: { minLength: number }): string | null {
     const value = this.raw(name);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
 import { request, startTestServer, type TestServer } from "../helpers/http.js";
+import { PRODUCTION_DB_ENV } from "../helpers/production-env.js";
 
 process.env["LOG_LEVEL"] = "error";
 const { createApp } = await import("../../src/app.js");
@@ -14,7 +15,7 @@ const { signWebhookPayload } = await import("../../src/modules/webhooks/hmac-sig
 
 const devConfig = loadConfig({ NODE_ENV: "development", LOG_LEVEL: "error", RATE_LIMIT_MAX_REQUESTS: "100000" });
 const PROD_SECRET = "prod-like-secret-for-tests-0123456789abcdef";
-const prodEnv = { NODE_ENV: "production", CORS_ORIGIN: "https://app.example.com", LOG_LEVEL: "error" };
+const prodEnv = { NODE_ENV: "production", CORS_ORIGIN: "https://app.example.com", LOG_LEVEL: "error", ...PRODUCTION_DB_ENV };
 
 describe("Request ID / correlation ID", () => {
   let server: TestServer;

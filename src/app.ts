@@ -73,7 +73,7 @@ export function createApp(
       windowMs: appConfig.rateLimit.windowMs,
       maxRequests: appConfig.rateLimit.maxRequests,
       store: deps.rateLimitStore,
-      skip: (req) => req.path === "/health",
+      skip: (req) => req.path === "/health" || req.path.startsWith("/health/"),
     }),
   );
 

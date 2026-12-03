@@ -10,8 +10,15 @@
     "typecheck": "tsc --noEmit && tsc -p tests/tsconfig.json",
     "examples": "tsx src/examples/typescript-fundamentals/index.ts",
     "examples:async": "tsx src/examples/async/index.ts",
-    "test": "tsx --test \"tests/**/*.test.ts\"",
-    "examples:ws": "tsx src/examples/realtime/ws-client.example.ts"
+    "test": "tsx --test \"tests/{api,services,utils}/**/*.test.ts\"",
+    "test:integration": "tsx --test --test-concurrency=1 \"tests/integration/**/*.test.ts\"",
+    "examples:ws": "tsx src/examples/realtime/ws-client.example.ts",
+    "db:migrate": "tsx src/infrastructure/database/migrate.cli.ts latest",
+    "db:migrate:down": "tsx src/infrastructure/database/migrate.cli.ts down",
+    "db:status": "tsx src/infrastructure/database/migrate.cli.ts status",
+    "db:migrate:test": "tsx src/infrastructure/database/migrate.cli.ts latest --test",
+    "db:migrate:down:test": "tsx src/infrastructure/database/migrate.cli.ts down --test",
+    "db:status:test": "tsx src/infrastructure/database/migrate.cli.ts status --test"
   },
   "keywords": [],
   "author": "",
@@ -21,7 +28,10 @@
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "helmet": "^8.3.0",
+    "kysely": "^0.29.9",
     "swagger-ui-express": "^5.0.1",
+    "tarn": "^3.1.2",
+    "tedious": "^20.4.3",
     "ws": "^8.23.1",
     "zod": "^4.6.7"
   },

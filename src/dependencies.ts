@@ -1,6 +1,11 @@
+import type { Kysely } from "kysely";
+
+import { createDatabase, createDatabaseHealthCheck } from "./infrastructure/database/database.js";
+import type { Database } from "./infrastructure/database/database.types.js";
 import type { AppConfig } from "./interfaces/app-config.interface.js";
 import type { AuthProvider } from "./interfaces/auth.interface.js";
 import type { IdempotencyStore } from "./interfaces/idempotency.interface.js";
+import type { HealthCheck } from "./interfaces/system.interface.js";
 import { InMemoryRateLimitStore, type RateLimitStore } from "./middleware/rate-limit.middleware.js";
 import { PresenceTracker } from "./modules/chat/chat-presence.js";
 import {
@@ -37,10 +42,27 @@ export interface AppDependencies {
   readonly realtimeTicketStore: RealtimeTicketStore;
   /** Which users have an open chat connection (this instance only). */
   readonly presenceTracker: PresenceTracker;
+  /**
+   * The one Kysely instance (with its connection pool) when DATA_PROVIDER=sqlserver, else null.
+   * Not used by any repository yet (Week 2 Day 2+). server.ts destroys it at shutdown.
+   */
+  readonly database: Kysely<Database> | null;
+  /** Dependencies checked by GET /api/v1/health/ready. Empty with the memory provider. */
+  readonly healthChecks: readonly HealthCheck[];
 }
 
 export function createDependencies(appConfig: AppConfig, overrides: Partial<AppDependencies> = {}): AppDependencies {
+  // Creating Kysely opens nothing: the first query opens the first connection.
+  const database =
+    "database" in overrides
+      ? (overrides.database ?? null)
+      : appConfig.database.provider === "sqlserver"
+        ? createDatabase(appConfig.database.sqlServer)
+        : null;
+
   return {
+    database,
+    healthChecks: overrides.healthChecks ?? (database === null ? [] : [createDatabaseHealthCheck(database)]),
     doctorRepository: overrides.doctorRepository ?? new InMemoryDoctorRepository(),
     authProvider: overrides.authProvider ?? createAuthProvider(appConfig),
     rateLimitStore: overrides.rateLimitStore ?? new InMemoryRateLimitStore(),

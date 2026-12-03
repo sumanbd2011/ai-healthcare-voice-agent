@@ -29,6 +29,14 @@ export const AUTH_MODES = ["mock", "disabled"] as const;
 
 export type AuthMode = (typeof AUTH_MODES)[number];
 
+/**
+ * Where data lives. "memory" = in-process stores (development and tests, lost on restart);
+ * "sqlserver" = SQL Server via Kysely (required in production).
+ */
+export const DATA_PROVIDERS = ["memory", "sqlserver"] as const;
+
+export type DataProvider = (typeof DATA_PROVIDERS)[number];
+
 /** Never valid in production; config validation rejects it there. */
 export const DEV_WEBHOOK_SIGNING_SECRET = "dev-only-insecure-webhook-secret-do-not-use-in-prod";
 

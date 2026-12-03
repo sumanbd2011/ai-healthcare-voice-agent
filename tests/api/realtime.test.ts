@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 
 import { request } from "../helpers/http.js";
+import { PRODUCTION_DB_ENV } from "../helpers/production-env.js";
 import { TestWsClient, waitFor, type ConnectOptions, type UpgradeRejection } from "../helpers/ws-client.js";
 
 process.env["LOG_LEVEL"] = "error";
@@ -393,7 +394,7 @@ describe("Realtime WebSocket: failures and shutdown", () => {
 describe("Realtime WebSocket: production restrictions", () => {
   let server: TestServer;
   before(async () => {
-    server = await startServer({ NODE_ENV: "production", CORS_ORIGIN: "https://app.example.com" });
+    server = await startServer({ NODE_ENV: "production", CORS_ORIGIN: "https://app.example.com", ...PRODUCTION_DB_ENV });
   });
   after(() => server.close());
 

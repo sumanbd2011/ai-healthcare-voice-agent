@@ -110,6 +110,16 @@ export class AppError extends Error {
     return new AppError({ message, statusCode: HTTP_STATUS.CONFLICT, code: ERROR_CODES.CONFLICT, details });
   }
 
+  /** 503: a dependency is down. `details` must be safe for clients (no hosts, no driver messages). */
+  static serviceUnavailable(message: string, details?: ErrorDetails): AppError {
+    return new AppError({
+      message,
+      statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+      code: ERROR_CODES.SERVICE_UNAVAILABLE,
+      details,
+    });
+  }
+
   static internal(cause?: unknown): AppError {
     return new AppError({
       message: "Something went wrong",

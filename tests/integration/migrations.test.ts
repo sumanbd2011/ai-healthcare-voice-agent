@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+
+import { sql, type Kysely } from "kysely";
+import type { Migrator } from "kysely/migration";
+
+import { integrationSkip, loadIntegrationConfig } from "../helpers/integration.js";
+
+process.env["LOG_LEVEL"] = "error";
+const { createDatabase } = await import("../../src/infrastructure/database/database.js");
+const { createMigrator, MIGRATION_TABLE } = await import("../../src/infrastructure/database/migrator.js");
+const { migrations } = await import("../../src/infrastructure/database/migrations/index.js");
+type Database = import("../../src/infrastructure/database/database.types.js").Database;
+
+const DOCTORS_MIGRATION = "2026_12_03_001_create_doctors";
+
+describe("Migrations (VoiceAgentTest)", { skip: integrationSkip }, () => {
+  let db: Kysely<Database>;
+  let migrator: Migrator;
+
+  const tableExists = async (name: string): Promise<boolean> => {
+    const { rows } = await sql<{ id: number | null }>`SELECT OBJECT_ID(${`dbo.${name}`}, N'U') AS id`.execute(db);
+    return rows[0]?.id !== null;
+  };
+
+  before(async () => {
+    db = createDatabase(loadIntegrationConfig().settings);
+    migrator = createMigrator(db);
+    const { error } = await migrator.migrateToLatest();
+    assert.equal(error, undefined);
+  });
+  after(() => db?.destroy());
+
+  it("records every migration as applied in the history table", async () => {
+    const all = await migrator.getMigrations();
+    assert.deepEqual(
+      all.map((migration) => migration.name),
+      Object.keys(migrations),
+    );
+    assert.ok(all.every((migration) => migration.executedAt instanceof Date));
+    assert.ok(await tableExists(MIGRATION_TABLE));
+  });
+
+  it("creates dbo.Doctors with the SQL Server types matching DoctorEntity and the Zod limits", async () => {
+    const { rows } = await sql<{ name: string; type: string; length: number | null; precision: number | null; nullable: string }>`
+      SELECT COLUMN_NAME AS name, DATA_TYPE AS type, CHARACTER_MAXIMUM_LENGTH AS length,
+             DATETIME_PRECISION AS precision, IS_NULLABLE AS nullable
+      FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = N'dbo' AND TABLE_NAME = N'Doctors'
+      ORDER BY ORDINAL_POSITION
+    `.execute(db);
+    const describeColumn = ({ name, type, length, precision, nullable }: (typeof rows)[number]) =>
+      `${name} ${type}${length === null ? "" : `(${length})`}${type === "datetime2" ? `(${precision})` : ""}${nullable === "YES" ? " NULL" : ""}`;
+    assert.deepEqual(rows.map(describeColumn), [
+      "Id uniqueidentifier",
+      "FirstName nvarchar(100)",
+      "LastName nvarchar(100)",
+      "Email nvarchar(254)",
+      "Phone nvarchar(16)",
+      "Specialization nvarchar(50)",
+      "LicenseNumber nvarchar(20)",
+      "YearsOfExperience tinyint",
+      "IsAcceptingNewPatients bit",
+      "InternalNotes nvarchar(1000) NULL",
+      "CreatedAt datetime2(3)",
+      "UpdatedAt datetime2(3)",
+      "RowVersion timestamp", // ROWVERSION is reported under its old name
+    ]);
+  });
+
+  it("creates the named key, unique, check and default constraints and the search/sort indexes", async () => {
+    const { rows: indexes } = await sql<{ name: string; kind: string; isUnique: boolean; columns: string }>`
+      SELECT i.name, i.type_desc AS kind, i.is_unique AS isUnique,
+             STRING_AGG(c.name, ',') WITHIN GROUP (ORDER BY ic.key_ordinal) AS columns
+      FROM sys.indexes i
+      JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+      JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+      WHERE i.object_id = OBJECT_ID(N'dbo.Doctors')
+      GROUP BY i.name, i.type_desc, i.is_unique
+      ORDER BY i.name
+    `.execute(db);
+    assert.deepEqual(
+      indexes.map(({ name, kind, isUnique, columns }) => `${name} ${kind}${isUnique ? " UNIQUE" : ""} (${columns})`),
+      [
+        "IX_Doctors_CreatedAt NONCLUSTERED (CreatedAt)",
+        "IX_Doctors_LastName NONCLUSTERED (LastName)",
+        "IX_Doctors_Specialization_LastName NONCLUSTERED (Specialization,LastName)",
+        "PK_Doctors CLUSTERED UNIQUE (Id)",
+        "UQ_Doctors_Email NONCLUSTERED UNIQUE (Email)",
+        "UQ_Doctors_LicenseNumber NONCLUSTERED UNIQUE (LicenseNumber)",
+      ],
+    );
+
+    const { rows: constraints } = await sql<{ name: string }>`
+      SELECT name FROM sys.objects
+      WHERE parent_object_id = OBJECT_ID(N'dbo.Doctors') AND type IN ('C', 'D')
+      ORDER BY name
+    `.execute(db);
+    assert.deepEqual(
+      constraints.map(({ name }) => name),
+      [
+        "CK_Doctors_Specialization",
+        "CK_Doctors_YearsOfExperience",
+        "DF_Doctors_CreatedAt",
+        "DF_Doctors_Id",
+        "DF_Doctors_IsAcceptingNewPatients",
+        "DF_Doctors_UpdatedAt",
+      ],
+    );
+  });
+
+  it("is reversible: down drops the table, up recreates it (up → down → up)", async () => {
+    const down = await migrator.migrateDown();
+    assert.equal(down.error, undefined);
+    assert.deepEqual(
+      down.results?.map(({ migrationName, direction, status }) => `${direction} ${migrationName} ${status}`),
+      [`Down ${DOCTORS_MIGRATION} Success`],
+    );
+    assert.equal(await tableExists("Doctors"), false);
+    const afterDown = await migrator.getMigrations();
+    assert.equal(afterDown.find((migration) => migration.name === DOCTORS_MIGRATION)?.executedAt, undefined);
+
+    const up = await migrator.migrateToLatest();
+    assert.equal(up.error, undefined);
+    assert.deepEqual(
+      up.results?.map(({ migrationName, direction, status }) => `${direction} ${migrationName} ${status}`),
+      [`Up ${DOCTORS_MIGRATION} Success`],
+    );
+    assert.equal(await tableExists("Doctors"), true);
+  });
+
+  it("migrating to latest again is a no-op", async () => {
+    const again = await migrator.migrateToLatest();
+    assert.equal(again.error, undefined);
+    assert.deepEqual(again.results, []);
+  });
+});

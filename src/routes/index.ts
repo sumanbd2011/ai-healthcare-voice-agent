@@ -11,6 +11,8 @@ import { createDoctorRouter } from "../modules/doctors/doctor.routes.js";
 import { DoctorService } from "../modules/doctors/doctor.service.js";
 import { createRealtimeTicketRouter } from "../modules/realtime/realtime-ticket.routes.js";
 import { createRealtimeDiagnosticsRouter } from "../modules/realtime/realtime.diagnostics.routes.js";
+import { createReadinessService } from "../services/readiness.service.js";
+import { createHealthRouter } from "./health.routes.js";
 import { systemRouter } from "./system.routes.js";
 
 /**
@@ -26,6 +28,10 @@ export function createApiRouter(
   const authenticate = createAuthenticate(deps.authProvider);
 
   apiRouter.use(systemRouter);
+  apiRouter.use(
+    "/health",
+    createHealthRouter(createReadinessService(deps.healthChecks, { includeReasons: !appConfig.isProduction })),
+  );
   apiRouter.use("/doctors", createDoctorRouter(new DoctorService(deps.doctorRepository), authenticate));
   apiRouter.use(
     "/chat",

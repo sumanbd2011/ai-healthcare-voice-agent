@@ -1,7 +1,10 @@
 import { createApp } from "./app.js";
-import { config, getLoggableConfig } from "./config/index.js";
+import { config, getLoggableConfig, getLoggableDatabaseConfig } from "./config/index.js";
 import { API_PREFIX, DEV_CHAT_PATH, DOCS_PATH, REALTIME_PATH, SHUTDOWN_TIMEOUT_MS } from "./constants/app.js";
 import { createDependencies } from "./dependencies.js";
+import { pingDatabase } from "./infrastructure/database/database.js";
+import { describeDatabaseError } from "./infrastructure/database/database-errors.js";
+import { waitForDatabase } from "./infrastructure/database/database-startup.js";
 import { seedDoctors } from "./modules/doctors/doctor.seed.js";
 import { createRealtimeServer } from "./modules/realtime/realtime.server.js";
 import { createAppMessageRouter } from "./realtime-router.js";
@@ -9,6 +12,27 @@ import { logger } from "./utils/logger.js";
 
 const { host, port } = config.server;
 const deps = createDependencies(config);
+
+// Fail fast: refuse to start without a reachable database rather than serve errors.
+// Migrations are NOT run here; they are a separate, deliberate step (npm run db:migrate).
+if (deps.database !== null && config.database.provider === "sqlserver") {
+  const { database } = deps;
+  const target = config.database.sqlServer;
+  try {
+    const attempts = await waitForDatabase({
+      ping: () => pingDatabase(database),
+      describe: (error) => describeDatabaseError(error, target),
+      onRetry: ({ attempt, delayMs, failure }) =>
+        logger.warn(`Database not reachable (attempt ${attempt}): ${failure.code}. Retrying in ${delayMs} ms`),
+    });
+    logger.info("Connected to SQL Server", { ...getLoggableDatabaseConfig(config.database), attempts });
+  } catch (error) {
+    // DatabaseConnectionError messages are already classified and secret-free.
+    logger.error(error instanceof Error ? error.message : "Database connection failed");
+    await database.destroy();
+    process.exit(1);
+  }
+}
 
 // Fictional sample data so the API is explorable locally. Data is in memory and lost on restart.
 if (config.isDevelopment) {
@@ -27,7 +51,7 @@ const server = app.listen(port, host, (error?: Error) => {
 
   logger.info(`${config.appName} started`, getLoggableConfig());
   logger.info(`API URL     : http://localhost:${port}${API_PREFIX}`);
-  logger.info(`Health URL  : http://localhost:${port}${API_PREFIX}/health`);
+  logger.info(`Health URL  : http://localhost:${port}${API_PREFIX}/health (probes: /health/live, /health/ready)`);
   logger.info(`WebSocket   : ws://localhost:${port}${REALTIME_PATH}`);
   if (!config.isProduction) {
     logger.info(`API docs    : http://localhost:${port}${DOCS_PATH}`);
@@ -59,7 +83,8 @@ function shutdown(signal: string, exitCode = 0): void {
   forceExitTimer.unref();
 
   // WebSockets first (close code 1001), so clients learn the server is going away
-  // instead of seeing a dropped connection. Then stop the HTTP server.
+  // instead of seeing a dropped connection. Then stop the HTTP server. The database
+  // pool goes last: in-flight requests may still need it until the HTTP server closes.
   void realtime
     .close()
     .catch((error: unknown) => logger.error("Error while closing WebSocket server", { error }))
@@ -70,10 +95,20 @@ function shutdown(signal: string, exitCode = 0): void {
           process.exit(1);
         }
         logger.info("HTTP server closed.");
-        process.exit(exitCode);
+        void closeDatabase().finally(() => process.exit(exitCode));
       });
       server.closeIdleConnections();
     });
+}
+
+async function closeDatabase(): Promise<void> {
+  if (deps.database === null) return;
+  try {
+    await deps.database.destroy();
+    logger.info("Database connection pool closed.");
+  } catch (error) {
+    logger.error("Error while closing the database pool", { reason: describeDatabaseError(error).code });
+  }
 }
 
 process.on("SIGINT", () => shutdown("SIGINT"));

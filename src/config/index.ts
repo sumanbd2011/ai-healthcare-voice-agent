@@ -1,7 +1,14 @@
 import dotenv from "dotenv";
 
-import { AUTH_MODES, DEV_WEBHOOK_SIGNING_SECRET, ENVIRONMENTS, LOG_LEVELS } from "../constants/app.js";
-import type { AppConfig } from "../interfaces/app-config.interface.js";
+import {
+  AUTH_MODES,
+  DATA_PROVIDERS,
+  DEV_WEBHOOK_SIGNING_SECRET,
+  ENVIRONMENTS,
+  LOG_LEVELS,
+  type Environment,
+} from "../constants/app.js";
+import type { AppConfig, DatabaseConfig, SqlServerConfig } from "../interfaces/app-config.interface.js";
 import { EnvReader, type EnvSource } from "./env-reader.js";
 
 // Loads .env into process.env. Variables already set in the real environment win.
@@ -73,6 +80,7 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
       }),
       ticketTtlMs: env.integer("REALTIME_TICKET_TTL_MS", { defaultValue: 30_000, min: 1_000, max: 300_000 }),
     }),
+    database: loadDatabaseConfig(env, nodeEnv),
   };
 
   if (isProduction) {
@@ -81,6 +89,63 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
 
   env.assertValid();
   return Object.freeze(config);
+}
+
+/** SQL Server identifiers we accept for database names: no brackets, quotes or spaces. */
+const DATABASE_NAME_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * DATA_PROVIDER decides whether any DB_* variable is read at all: with "memory" they are
+ * ignored, so a fresh clone runs (and `npm test` passes) without a database.
+ */
+function loadDatabaseConfig(env: EnvReader, nodeEnv: Environment): DatabaseConfig {
+  const provider = env.oneOf("DATA_PROVIDER", DATA_PROVIDERS, nodeEnv === "production" ? "sqlserver" : "memory");
+  if (provider === "memory") return Object.freeze({ provider });
+
+  // Tests read TEST_DB_NAME and never DB_NAME, so no test run can touch the development database.
+  const isTest = nodeEnv === "test";
+  const databaseVariable = isTest ? "TEST_DB_NAME" : "DB_NAME";
+  const database = env.string(databaseVariable);
+  if (database !== "" && !DATABASE_NAME_PATTERN.test(database)) {
+    env.addIssue(`${databaseVariable} may only contain letters, digits, "_" and "-" (max 128)`);
+  }
+  if (isTest && database !== "") {
+    if (!/test/i.test(database)) {
+      env.addIssue('TEST_DB_NAME must contain "test": integration tests create and drop tables');
+    }
+    if (database === env.optionalString("DB_NAME")) {
+      env.addIssue("TEST_DB_NAME must be different from DB_NAME");
+    }
+  }
+
+  const pool = {
+    min: env.integer("DB_POOL_MIN", { defaultValue: 0, min: 0, max: 100 }),
+    max: env.integer("DB_POOL_MAX", { defaultValue: 10, min: 1, max: 100 }),
+  };
+  if (pool.min > pool.max) {
+    env.addIssue("DB_POOL_MIN must not be greater than DB_POOL_MAX");
+  }
+
+  const host = env.string("DB_HOST");
+  // SSMS-style "HOST\INSTANCE" names need the SQL Browser service. tedious would silently
+  // drop the "\INSTANCE" part and connect to whatever listens on DB_PORT of HOST.
+  if (/[\\/\s]/.test(host)) {
+    env.addIssue("DB_HOST must be a host name or IP address only (no \\INSTANCE); put the instance's TCP port in DB_PORT");
+  }
+
+  const sqlServer: SqlServerConfig = {
+    host,
+    port: env.port("DB_PORT", 1433),
+    database,
+    user: env.string("DB_USER"),
+    password: env.secret("DB_PASSWORD"),
+    encrypt: env.boolean("DB_ENCRYPT", true),
+    trustServerCertificate: env.boolean("DB_TRUST_SERVER_CERTIFICATE", false),
+    pool: Object.freeze(pool),
+    connectTimeoutMs: env.integer("DB_CONNECT_TIMEOUT_MS", { defaultValue: 15_000, min: 1_000, max: 120_000 }),
+    requestTimeoutMs: env.integer("DB_REQUEST_TIMEOUT_MS", { defaultValue: 15_000, min: 1_000, max: 600_000 }),
+  };
+  return Object.freeze({ provider, sqlServer: Object.freeze(sqlServer) });
 }
 
 /** Rules that make an otherwise valid configuration unsafe for production. */
@@ -93,6 +158,17 @@ function applyProductionChecks(env: EnvReader, appConfig: AppConfig): void {
   }
   if (appConfig.webhooks.signingSecret === DEV_WEBHOOK_SIGNING_SECRET) {
     env.addIssue("WEBHOOK_SIGNING_SECRET must not be the development placeholder in production");
+  }
+  const { database } = appConfig;
+  if (database.provider !== "sqlserver") {
+    env.addIssue("DATA_PROVIDER must be sqlserver in production (in-memory data is lost on restart)");
+  } else {
+    if (!database.sqlServer.encrypt) {
+      env.addIssue("DB_ENCRYPT must be true in production (patient data must be encrypted in transit)");
+    }
+    if (database.sqlServer.trustServerCertificate) {
+      env.addIssue("DB_TRUST_SERVER_CERTIFICATE=true is development-only and is not allowed in production");
+    }
   }
 }
 
@@ -123,6 +199,26 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
       heartbeatIntervalMs: appConfig.realtime.heartbeatIntervalMs,
       ticketTtlMs: appConfig.realtime.ticketTtlMs,
     },
+    database: getLoggableDatabaseConfig(appConfig.database),
+  };
+}
+
+/** Where the app connects, without the password (DB_PASSWORD is never part of any log). */
+export function getLoggableDatabaseConfig(database: DatabaseConfig): Record<string, unknown> {
+  if (database.provider === "memory") return { provider: "memory" };
+  const { host, port, database: name, user, encrypt, trustServerCertificate, pool, connectTimeoutMs, requestTimeoutMs } =
+    database.sqlServer;
+  return {
+    provider: "sqlserver",
+    host,
+    port,
+    database: name,
+    user,
+    encrypt,
+    trustServerCertificate,
+    pool: `${pool.min}-${pool.max} connections`,
+    connectTimeoutMs,
+    requestTimeoutMs,
   };
 }
 
