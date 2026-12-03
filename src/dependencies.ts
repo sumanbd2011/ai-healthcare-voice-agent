@@ -7,6 +7,8 @@ import type { AuthProvider } from "./interfaces/auth.interface.js";
 import type { IdempotencyStore } from "./interfaces/idempotency.interface.js";
 import type { HealthCheck } from "./interfaces/system.interface.js";
 import { InMemoryRateLimitStore, type RateLimitStore } from "./middleware/rate-limit.middleware.js";
+import { InMemoryAvailabilityRepository, type AvailabilityRepository } from "./modules/availability/availability.repository.js";
+import { SqlServerAvailabilityRepository } from "./modules/availability/availability.sqlserver.repository.js";
 import { PresenceTracker } from "./modules/chat/chat-presence.js";
 import {
   InMemoryChatMessageRepository,
@@ -40,6 +42,8 @@ import { SqlServerIdempotencyStore } from "./services/idempotency.sqlserver.stor
  */
 export interface AppDependencies {
   readonly doctorRepository: DoctorRepository;
+  /** Doctor weekly hours, slot length and time-off. */
+  readonly availabilityRepository: AvailabilityRepository;
   /** Patient records (PHI). */
   readonly patientRepository: PatientRepository;
   /** Append-only audit of PHI reveals. */
@@ -77,12 +81,16 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
         ? createDatabase(appConfig.database.sqlServer)
         : null;
 
+  const doctorRepository =
+    overrides.doctorRepository ?? (database === null ? new InMemoryDoctorRepository() : new SqlServerDoctorRepository(database));
+
   return {
     database,
     healthChecks: overrides.healthChecks ?? (database === null ? [] : [createDatabaseHealthCheck(database)]),
-    doctorRepository:
-      overrides.doctorRepository ??
-      (database === null ? new InMemoryDoctorRepository() : new SqlServerDoctorRepository(database)),
+    doctorRepository,
+    availabilityRepository:
+      overrides.availabilityRepository ??
+      (database === null ? new InMemoryAvailabilityRepository(doctorRepository) : new SqlServerAvailabilityRepository(database)),
     patientRepository:
       overrides.patientRepository ??
       (database === null ? new InMemoryPatientRepository() : new SqlServerPatientRepository(database)),

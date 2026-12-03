@@ -104,7 +104,7 @@ How each step is executed (workflow, stop conditions, phase close): see `CLAUDE.
     - A log-capture test proves no PHI is logged.
   - **Doc:** `docs/phase-02/step-2.4.md`. **Prereq:** 2.1, decisions D4 and D5.
 
-- [ ] **2.5 Clinic timezone + doctor availability**
+- [x] **2.5 Clinic timezone + doctor availability**
   - **Goal:** the clinic's local working hours, stored and calculated correctly across DST changes.
   - **Deliverables:**
     - `CLINIC_TIMEZONE`: default `Asia/Dhaka`, validated.
@@ -371,7 +371,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 | D4 | Add a `staff` (receptionist) role | Yes | Receptionists book for patients but are not admins | 2.4 |
 | D5 | MRN format | System-generated `MRN-000001` from a SQL `SEQUENCE` | Unique, easy to read out on the phone, contains no PHI | 2.4 |
 | D6 | Double-booking strategy | Fixed slot grid + filtered unique index + transaction | The database enforces it; simple and fast. The trade-offs are documented | 2.6 |
-| D7 | Time/zone library | Built-in `Temporal` if Node 26 ships it, otherwise Luxon (1 dependency) | DST-correct, no hand-written date math | 2.5 |
+| D7 | Time/zone library | **Resolved (2.5):** built-in `Temporal` (Node 26 ships it); no Luxon | DST-correct, no hand-written date math | 2.5 |
 | D8 | Where step docs live | In the repo that owns the code; ROADMAP and USER-ACTIONS stay here | Docs version together with their code | 3.1 |
 | D9 | Call languages | English first; Bangla after checking provider support | Provider support for Bangla varies | 5.0 |
 | D10 | LLM model | Chosen at 6.0 by measuring latency and price | Models and prices change fast | 6.0 |

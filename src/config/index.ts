@@ -80,6 +80,7 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
       }),
       ticketTtlMs: env.integer("REALTIME_TICKET_TTL_MS", { defaultValue: 30_000, min: 1_000, max: 300_000 }),
     }),
+    clinic: Object.freeze({ timeZone: loadClinicTimeZone(env) }),
     database: loadDatabaseConfig(env, nodeEnv),
   };
 
@@ -89,6 +90,26 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
 
   env.assertValid();
   return Object.freeze(config);
+}
+
+/** "Region/City" style IANA names (and UTC). Fixed offsets like "+06:00" have no DST rules, so they are refused. */
+const IANA_ZONE_PATTERN = /^(?:UTC|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+)$/;
+
+/**
+ * CLINIC_TIMEZONE: must be a time zone this Node.js (ICU) knows. Returned in its canonical
+ * spelling (e.g. "asia/dhaka" → "Asia/Dhaka"), so comparisons and responses are consistent.
+ */
+function loadClinicTimeZone(env: EnvReader): string {
+  const value = env.string("CLINIC_TIMEZONE", "Asia/Dhaka");
+  if (IANA_ZONE_PATTERN.test(value)) {
+    try {
+      return new Intl.DateTimeFormat("en-US", { timeZone: value }).resolvedOptions().timeZone;
+    } catch {
+      // Unknown zone: reported below.
+    }
+  }
+  env.addIssue("CLINIC_TIMEZONE must be an IANA time zone such as Asia/Dhaka or America/New_York");
+  return value;
 }
 
 /** SQL Server identifiers we accept for database names: no brackets, quotes or spaces. */
@@ -199,6 +220,7 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
       heartbeatIntervalMs: appConfig.realtime.heartbeatIntervalMs,
       ticketTtlMs: appConfig.realtime.ticketTtlMs,
     },
+    clinicTimeZone: appConfig.clinic.timeZone,
     database: getLoggableDatabaseConfig(appConfig.database),
   };
 }

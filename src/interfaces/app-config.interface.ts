@@ -25,6 +25,14 @@ export interface WebhookConfig {
   readonly signingSecret: string | null;
 }
 
+export interface ClinicConfig {
+  /**
+   * IANA time zone of the clinic (CLINIC_TIMEZONE, default Asia/Dhaka), e.g. "America/New_York".
+   * Working hours are wall-clock times in this zone; everything stored is UTC.
+   */
+  readonly timeZone: string;
+}
+
 export interface RealtimeConfig {
   /** Simultaneous WebSocket connections per server instance. Further upgrades get 503. */
   readonly maxConnections: number;
@@ -81,5 +89,6 @@ export interface AppConfig {
   readonly rateLimit: RateLimitConfig;
   readonly webhooks: WebhookConfig;
   readonly realtime: RealtimeConfig;
+  readonly clinic: ClinicConfig;
   readonly database: DatabaseConfig;
 }

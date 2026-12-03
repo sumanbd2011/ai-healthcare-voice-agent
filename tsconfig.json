@@ -2,6 +2,8 @@
 {
   "compilerOptions": {
     "target": "ES2022",
+    // Node 26 ships the Temporal API (time zones, DST, calendar dates); ESNext.Temporal adds its types.
+    "lib": ["ES2022", "ESNext.Temporal"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "rootDir": "./src",

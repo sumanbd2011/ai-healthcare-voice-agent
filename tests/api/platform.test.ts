@@ -140,6 +140,10 @@ describe("API docs (development)", () => {
       "/chat/rooms/{id}/messages",
       "/doctors",
       "/doctors/{id}",
+      "/doctors/{id}/availability",
+      "/doctors/{id}/availability/intervals",
+      "/doctors/{id}/time-off",
+      "/doctors/{id}/time-off/{timeOffId}",
       "/patients",
       "/patients/lookup",
       "/patients/me",
@@ -147,6 +151,7 @@ describe("API docs (development)", () => {
       "/patients/{id}/access-log",
       "/patients/{id}/reveal",
       "/realtime/tickets",
+      "/settings/clinic",
       "/webhooks/{provider}",
     ]);
     const schemas = res.body.components.schemas;
@@ -164,6 +169,13 @@ describe("API docs (development)", () => {
       "PatientResponse",
       "PatientFieldRevealResponse",
       "PhiAccessEntry",
+      "WeeklyHours",
+      "PutDoctorScheduleRequest",
+      "DoctorScheduleResponse",
+      "CreateTimeOffRequest",
+      "TimeOffResponse",
+      "AvailabilityIntervalsResponse",
+      "ClinicSettingsResponse",
     ]) {
       assert.ok(schemas[name], name);
     }
@@ -248,6 +260,21 @@ describe("Configuration validation", () => {
     }
     assert.fail("expected loadConfig to throw");
   };
+
+  it("CLINIC_TIMEZONE: defaults to Asia/Dhaka, accepts IANA zones in canonical spelling, rejects offsets and unknown zones", () => {
+    const zoneOf = (value?: string) =>
+      loadConfig({ NODE_ENV: "development", ...(value === undefined ? {} : { CLINIC_TIMEZONE: value }) }).clinic.timeZone;
+    assert.equal(zoneOf(), "Asia/Dhaka");
+    assert.equal(zoneOf("America/New_York"), "America/New_York");
+    assert.equal(zoneOf("america/new_york"), "America/New_York");
+    assert.equal(zoneOf("UTC"), "UTC");
+    assert.equal(zoneOf("Europe/London"), "Europe/London");
+    // ICU's canonical name for a linked alias.
+    assert.equal(zoneOf("America/Argentina/Buenos_Aires"), "America/Buenos_Aires");
+    for (const bad of ["+06:00", "GMT+6", "Mars/Olympus_Mons", "Asia/Dhaka; DROP", "EST"]) {
+      assert.match(issuesOf({ NODE_ENV: "development", CLINIC_TIMEZONE: bad }), /CLINIC_TIMEZONE must be an IANA time zone/, bad);
+    }
+  });
 
   it("rejects mock auth, http origins and the dev webhook secret in production", () => {
     assert.match(issuesOf({ ...prodEnv, AUTH_MODE: "mock" }), /AUTH_MODE=mock/);

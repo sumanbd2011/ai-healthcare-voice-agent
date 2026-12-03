@@ -1,5 +1,5 @@
 import type { SqlServerConfig } from "../../interfaces/app-config.interface.js";
-import { DuplicateKeyError, VersionMismatchError } from "../../repositories/repository-errors.js";
+import { DuplicateKeyError, RepositoryError } from "../../repositories/repository-errors.js";
 
 /** The connection problems people actually hit with a local or cloud SQL Server. */
 export const DATABASE_FAILURE_CODES = [
@@ -200,13 +200,13 @@ export class DatabaseQueryError extends Error {
  * Runs a repository query and translates driver errors:
  *   duplicate key on a known constraint → DuplicateKeyError(field)   (uniqueFields: constraint name → entity field)
  *   any other driver error              → DatabaseQueryError          (log-safe, no SQL text)
- * Errors that are not driver errors (e.g. the repository's own VersionMismatchError) pass through.
+ * Errors that are not driver errors (the repository's own RepositoryErrors, e.g. VersionMismatchError) pass through.
  */
 export async function runQuery<T>(query: () => Promise<T>, uniqueFields: Readonly<Record<string, string>> = {}): Promise<T> {
   try {
     return await query();
   } catch (error) {
-    if (error instanceof DuplicateKeyError || error instanceof VersionMismatchError || error instanceof DatabaseQueryError) throw error;
+    if (error instanceof RepositoryError || error instanceof DatabaseQueryError) throw error;
     const constraint = getUniqueViolation(error);
     const field = constraint === undefined ? undefined : uniqueFields[constraint];
     if (field !== undefined) throw new DuplicateKeyError(field);

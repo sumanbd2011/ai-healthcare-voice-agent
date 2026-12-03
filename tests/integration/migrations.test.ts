@@ -23,6 +23,9 @@ const ALL_TABLES = [
   "IdempotencyKeys",
   "Patients",
   "PhiAccessLog",
+  "DoctorSchedules",
+  "DoctorWeeklyHours",
+  "DoctorTimeOff",
 ] as const;
 
 describe("Migrations (VoiceAgentTest)", { skip: integrationSkip }, () => {
@@ -244,6 +247,50 @@ describe("Migrations (VoiceAgentTest)", { skip: integrationSkip }, () => {
       SELECT name FROM sys.foreign_keys WHERE parent_object_id = OBJECT_ID(N'dbo.PhiAccessLog')
     `.execute(db);
     assert.deepEqual(foreignKeys, [], "the audit trail must outlive deleted patients");
+  });
+
+  it("creates the availability tables: local TIME(0) hours, UTC DATETIME2 time-off, cascading keys, clustered by doctor + start", async () => {
+    const { rows: columns } = await sql<{ name: string; type: string; precision: number | null }>`
+      SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) AS name, DATA_TYPE AS type, DATETIME_PRECISION AS precision
+      FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = N'dbo' AND COLUMN_NAME IN (N'StartTime', N'EndTime', N'StartsAt', N'EndsAt')
+        AND TABLE_NAME IN (N'DoctorWeeklyHours', N'DoctorTimeOff')
+      ORDER BY name
+    `.execute(db);
+    assert.deepEqual(
+      columns.map(({ name, type, precision }) => `${name} ${type}(${precision})`),
+      [
+        "DoctorTimeOff.EndsAt datetime2(3)",
+        "DoctorTimeOff.StartsAt datetime2(3)",
+        "DoctorWeeklyHours.EndTime time(0)",
+        "DoctorWeeklyHours.StartTime time(0)",
+      ],
+    );
+
+    const { rows: keys } = await sql<{ name: string; action: string }>`
+      SELECT name, delete_referential_action_desc AS action FROM sys.foreign_keys
+      WHERE parent_object_id IN (OBJECT_ID(N'dbo.DoctorSchedules'), OBJECT_ID(N'dbo.DoctorWeeklyHours'), OBJECT_ID(N'dbo.DoctorTimeOff'))
+      ORDER BY name
+    `.execute(db);
+    assert.deepEqual(
+      keys.map(({ name, action }) => `${name} ${action}`),
+      ["FK_DoctorSchedules_Doctors CASCADE", "FK_DoctorTimeOff_Doctors CASCADE", "FK_DoctorWeeklyHours_DoctorSchedules CASCADE"],
+    );
+
+    const { rows: checks } = await sql<{ name: string }>`
+      SELECT name FROM sys.check_constraints
+      WHERE parent_object_id IN (OBJECT_ID(N'dbo.DoctorSchedules'), OBJECT_ID(N'dbo.DoctorWeeklyHours'), OBJECT_ID(N'dbo.DoctorTimeOff'))
+      ORDER BY name
+    `.execute(db);
+    assert.deepEqual(
+      checks.map(({ name }) => name),
+      ["CK_DoctorSchedules_SlotMinutes", "CK_DoctorTimeOff_Range", "CK_DoctorWeeklyHours_DayOfWeek", "CK_DoctorWeeklyHours_Range"],
+    );
+
+    const { rows: clustered } = await sql<{ name: string }>`
+      SELECT name FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.DoctorTimeOff') AND type_desc = N'CLUSTERED'
+    `.execute(db);
+    assert.deepEqual(clustered, [{ name: "IX_DoctorTimeOff_DoctorId_StartsAt" }]);
   });
 
   it("migrating to latest again is a no-op", async () => {

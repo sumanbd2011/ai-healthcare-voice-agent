@@ -17,6 +17,18 @@ import {
   historyQuerySchema,
   listRoomsQuerySchema,
 } from "../chat/chat.schemas.js";
+import {
+  availabilityIntervalsResponseSchema,
+  clinicSettingsResponseSchema,
+  createTimeOffBodySchema,
+  doctorScheduleResponseSchema,
+  intervalsQuerySchema,
+  putScheduleBodySchema,
+  timeOffParamsSchema,
+  timeOffResponseSchema,
+  weeklyHoursSchema,
+  workingIntervalResponseSchema,
+} from "../availability/availability.schemas.js";
 import { MAX_DOCTOR_PAGE_SIZE } from "../doctors/doctor.constants.js";
 import {
   createDoctorBodySchema,
@@ -64,6 +76,14 @@ const componentSchemas = [
   revealBodySchema,
   revealResponseSchema,
   phiAccessEntryResponseSchema,
+  weeklyHoursSchema,
+  putScheduleBodySchema,
+  doctorScheduleResponseSchema,
+  createTimeOffBodySchema,
+  timeOffResponseSchema,
+  workingIntervalResponseSchema,
+  availabilityIntervalsResponseSchema,
+  clinicSettingsResponseSchema,
 ] as const;
 
 // "input" = what clients SEND (fields with defaults become optional).
@@ -249,6 +269,12 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
           "Patient records (PHI). dateOfBirth, phone and email are MASKED in every response; reveal one field at a time " +
           "with POST /patients/{id}/reveal, which is audited. Responses are Cache-Control: no-store.",
       },
+      {
+        name: "Availability",
+        description:
+          "Clinic time zone, doctor weekly hours (local wall-clock time in CLINIC_TIMEZONE) and time-off (UTC ranges). " +
+          "Instants are returned in UTC and as local time with the offset of that moment, so DST changes are explicit.",
+      },
       { name: "Webhooks", description: "Signed machine-to-machine callbacks" },
       { name: "Chat", description: "Rooms and message history (live messages use the WebSocket)" },
       { name: "Realtime", description: "WebSocket authentication for browsers" },
@@ -353,6 +379,116 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
             403: errorRef("Forbidden"),
             404: errorRef("NotFound"),
             412: errorRef("PreconditionFailed"),
+          },
+        },
+      },
+      "/settings/clinic": {
+        get: {
+          tags: ["Availability"],
+          summary: "The clinic's time zone and current local time",
+          description: "Any signed-in role. `today` is the clinic's date, which can differ from the UTC date around midnight.",
+          security: doctorSecurity,
+          responses: {
+            200: { description: "Clinic settings", content: json(successEnvelope(ref(clinicSettingsResponseSchema))) },
+            401: errorRef("Unauthorized"),
+          },
+        },
+      },
+      "/doctors/{id}/availability": {
+        parameters: idParameters,
+        get: {
+          tags: ["Availability"],
+          summary: "A doctor's weekly schedule",
+          description: "Any signed-in role. Before the first save: defaults (15-minute slots, no hours), version null and no ETag.",
+          security: doctorSecurity,
+          responses: {
+            200: {
+              description: "The schedule",
+              headers: { ETag: { $ref: "#/components/headers/ETag" } },
+              content: json(successEnvelope(ref(doctorScheduleResponseSchema))),
+            },
+            401: errorRef("Unauthorized"),
+            404: errorRef("NotFound"),
+            422: errorRef("ValidationError"),
+          },
+        },
+        put: {
+          tags: ["Availability"],
+          summary: "Replace a doctor's weekly schedule",
+          description:
+            "Staff, admin, or the doctor themself. Hours are LOCAL times in the clinic's zone; the same local time is kept across DST. " +
+            "Send If-Match with the ETag to avoid overwriting someone else's change (\"*\" = only if a schedule exists).",
+          security: doctorSecurity,
+          parameters: [ifMatchParameter],
+          requestBody: { required: true, content: json(ref(putScheduleBodySchema)) },
+          responses: {
+            200: {
+              description: "Saved",
+              headers: { ETag: { $ref: "#/components/headers/ETag" } },
+              content: json(successEnvelope(ref(doctorScheduleResponseSchema))),
+            },
+            400: errorRef("BadRequest"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            412: errorRef("PreconditionFailed"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/doctors/{id}/availability/intervals": {
+        parameters: idParameters,
+        get: {
+          tags: ["Availability"],
+          summary: "Concrete working intervals for a range of local days",
+          description:
+            "Any signed-in role. Weekly hours expanded per local date (DST-aware) minus time-off. " +
+            "Time-off reasons are shown only to staff, admins and the doctor.",
+          security: doctorSecurity,
+          parameters: parametersFrom(intervalsQuerySchema, "query"),
+          responses: {
+            200: { description: "Working intervals and time-off", content: json(successEnvelope(ref(availabilityIntervalsResponseSchema))) },
+            401: errorRef("Unauthorized"),
+            404: errorRef("NotFound"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/doctors/{id}/time-off": {
+        parameters: idParameters,
+        post: {
+          tags: ["Availability"],
+          summary: "Add time-off",
+          description:
+            "Staff, admin, or the doctor themself. Times need an offset or Z and are stored in UTC. " +
+            "Must end in the future; overlapping another time-off of the doctor → 409 with details.conflictingTimeOffId.",
+          security: doctorSecurity,
+          requestBody: { required: true, content: json(ref(createTimeOffBodySchema)) },
+          responses: {
+            201: { description: "Created (Location header)", content: json(successEnvelope(ref(timeOffResponseSchema))) },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            409: errorRef("Conflict"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/doctors/{id}/time-off/{timeOffId}": {
+        parameters: parametersFrom(timeOffParamsSchema, "path"),
+        delete: {
+          tags: ["Availability"],
+          summary: "Delete time-off",
+          description: "Staff, admin, or the doctor themself.",
+          security: doctorSecurity,
+          responses: {
+            204: { description: "Deleted (no body)" },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            422: errorRef("ValidationError"),
           },
         },
       },
@@ -660,7 +796,7 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         InvalidSignature: { description: "Webhook signature missing, invalid or expired", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
         Forbidden: { description: "Authenticated but not allowed", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
         NotFound: { description: "Resource not found", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
-        Conflict: { description: "Conflicts with existing state (duplicate email/license, event in progress)", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        Conflict: { description: "Conflicts with existing state (duplicate email/license, overlapping time-off, event in progress)", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
         PayloadTooLarge: { description: "Body exceeds the size limit", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
         UnsupportedMediaType: { description: "Content-Type must be application/json", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
         ValidationError: { description: "Request failed validation", content: json({ $ref: "#/components/schemas/ValidationErrorResponse" }) },

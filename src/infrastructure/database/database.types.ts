@@ -128,6 +128,36 @@ export interface PhiAccessLogTable {
   AccessedAt: Date;
 }
 
+/** dbo.DoctorSchedules (migration 005). One row per doctor that has a schedule. */
+export interface DoctorSchedulesTable {
+  DoctorId: string;
+  /** 10 | 15 | 20 | 30 | 45 | 60 (CK_DoctorSchedules_SlotMinutes). */
+  SlotMinutes: number;
+  UpdatedAt: Date;
+  RowVersion: ColumnType<Buffer, never, never>;
+}
+
+/** dbo.DoctorWeeklyHours (migration 005). PK (DoctorId, DayOfWeek, StartTime). */
+export interface DoctorWeeklyHoursTable {
+  DoctorId: string;
+  /** ISO day: 1 = Monday ... 7 = Sunday. */
+  DayOfWeek: number;
+  /** TIME(0), local clinic time: read as a Date on 1970-01-01 UTC, written as "HH:MM". */
+  StartTime: ColumnType<Date, string, string>;
+  EndTime: ColumnType<Date, string, string>;
+}
+
+/** dbo.DoctorTimeOff (migration 005). UTC range [StartsAt, EndsAt). */
+export interface DoctorTimeOffTable {
+  Id: Generated<string>;
+  DoctorId: string;
+  StartsAt: Date;
+  EndsAt: Date;
+  Reason: string | null;
+  CreatedBy: string;
+  CreatedAt: Date;
+}
+
 /** Every table Kysely knows about. Add a property per table as migrations create them. */
 export interface Database {
   Doctors: DoctorsTable;
@@ -138,4 +168,7 @@ export interface Database {
   IdempotencyKeys: IdempotencyKeysTable;
   Patients: PatientsTable;
   PhiAccessLog: PhiAccessLogTable;
+  DoctorSchedules: DoctorSchedulesTable;
+  DoctorWeeklyHours: DoctorWeeklyHoursTable;
+  DoctorTimeOff: DoctorTimeOffTable;
 }

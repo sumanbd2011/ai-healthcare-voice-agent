@@ -4,6 +4,8 @@ import { config } from "../config/index.js";
 import { createDependencies, type AppDependencies } from "../dependencies.js";
 import type { AppConfig } from "../interfaces/app-config.interface.js";
 import { createAuthenticate } from "../middleware/auth.middleware.js";
+import { createAvailabilityRouter, createSettingsRouter } from "../modules/availability/availability.routes.js";
+import { AvailabilityService } from "../modules/availability/availability.service.js";
 import { createChatRouter } from "../modules/chat/chat.routes.js";
 import { ChatService } from "../modules/chat/chat.service.js";
 import { diagnosticsRouter } from "../modules/diagnostics/diagnostics.routes.js";
@@ -34,6 +36,10 @@ export function createApiRouter(
     "/health",
     createHealthRouter(createReadinessService(deps.healthChecks, { includeReasons: !appConfig.isProduction })),
   );
+  const availabilityService = new AvailabilityService(deps.doctorRepository, deps.availabilityRepository, appConfig.clinic.timeZone);
+  apiRouter.use("/settings", createSettingsRouter(availabilityService, authenticate));
+  // Availability sub-routes first: they match only /doctors/:id/availability... and /doctors/:id/time-off...
+  apiRouter.use("/doctors", createAvailabilityRouter(availabilityService, authenticate));
   apiRouter.use("/doctors", createDoctorRouter(new DoctorService(deps.doctorRepository), authenticate));
   apiRouter.use("/patients", createPatientRouter(new PatientService(deps.patientRepository, deps.phiAccessLog), authenticate));
   apiRouter.use(
