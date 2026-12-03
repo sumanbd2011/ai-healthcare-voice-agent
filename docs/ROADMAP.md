@@ -1,0 +1,381 @@
+# ROADMAP: from Week 2 Day 2 to a production AI receptionist + clinic dashboard
+
+**Legend:** `[ ]` todo · `[x]` done · **[USER ACTION]** you must do it.
+**Repos:** **API** = `voice-service` (this repo) · **UI** = `dashboard` (sibling repo, `D:\Projects\ai-healthcare-voice-agent\dashboard`).
+
+- Step docs go to `docs/phase-XX/step-X.Y.md` in the repo that owns the code.
+- `ROADMAP.md` and `USER-ACTIONS.md` live here (`voice-service/docs`).
+
+**Every step must pass:**
+- **Backend gates:** `npm run typecheck`, `npm run build`, `npm test`, `npm run test:integration`.
+- **UI gates (UI steps):**
+  - lint, typecheck, Vitest and build;
+  - Playwright E2E;
+  - axe, with zero serious violations;
+  - screenshots at 1440, 1024 and 390 px.
+
+**Cross-cutting rule:** every external provider sits behind an interface with a **simulated implementation**. That covers telephony, STT, LLM, TTS, identity and cache. The whole pipeline, and the dashboard's live views, must run and be tested with no paid service.
+
+How each step is executed (workflow, stop conditions, phase close): see `CLAUDE.md` → "Execution Workflow".
+
+---
+
+## Phase 2: Database persistence and appointment booking (API)
+
+- [x] **2.0 SQL Server data access foundation**
+  - Week 2 Day 1: `docs/week-02-day-01.md`.
+  - Delivered: Kysely + tedious, `DATA_PROVIDER`, migrations, and `/health/ready`.
+
+- [ ] **2.1 Contract-test harness + Doctors on SQL Server**
+  - **Goal:** `SqlServerDoctorRepository` behind `DoctorRepository`, selected by `DATA_PROVIDER` in `createDependencies`.
+  - **Deliverables:**
+    - Shared contract suite `tests/contracts/doctor-repository.contract.ts`. It runs against the memory repository in `npm test` and against SQL in `test:integration`.
+    - Paging, search and sort done in SQL:
+      - `OFFSET/FETCH` plus `COUNT`;
+      - search with `LIKE`, escaping the wildcards `%`, `_` and `[`;
+      - sort through an allow-list, with an `Id` tie-break.
+    - Unique violations 2627/2601 → 409 with the conflicting field.
+    - Optimistic concurrency:
+      - a `version` on the entity, taken from `ROWVERSION`;
+      - an `ETag` on GET, PUT and PATCH responses;
+      - a stale `If-Match` → **412 `PRECONDITION_FAILED`**;
+      - `If-Match` stays optional, so existing clients keep working.
+    - The memory repository gets a version counter, so both implementations behave the same.
+    - A dev-only `npm run db:seed`.
+  - **Acceptance:**
+    - The contract suite passes on both implementations.
+    - The existing doctors API tests pass unchanged.
+    - A new integration test runs the doctors API with `DATA_PROVIDER=sqlserver`.
+    - The 409, 412 and literal-`%` search tests pass.
+  - **Doc:** `docs/phase-02/step-2.1.md`. **Prereq:** the baseline is green.
+
+- [ ] **2.2 Chat on SQL Server**
+  - **Goal:** chat rooms, members and messages persist in SQL Server, with the same behavior as today.
+  - **Deliverables:**
+    - Migrations:
+      - `ChatRooms`, with `LastSequence`;
+      - `ChatRoomMembers`: PK (RoomId, UserId), index on UserId;
+      - `ChatMessages`: PK (RoomId, Sequence), UNIQUE (RoomId, SenderId, ClientMessageId);
+      - direct-room uniqueness through a filtered unique index.
+    - **Gap-free sequences:** `UPDATE … SET LastSequence += 1 OUTPUT inserted.LastSequence` and the INSERT run in one transaction, so a rollback leaves no gap.
+    - An idempotent retry: a unique violation returns the original message as a duplicate.
+    - Contract suites for both chat repositories.
+  - **Acceptance:**
+    - 50 parallel appends get sequences exactly 1..50, on both implementations.
+    - A duplicate `clientMessageId` returns the original message.
+    - The existing chat tests pass.
+  - **Doc:** `docs/phase-02/step-2.2.md`. **Prereq:** 2.1.
+
+- [ ] **2.3 Realtime tickets + webhook idempotency on SQL Server, expiry cleanup**
+  - **Goal:** one-time tickets and idempotency keys survive a restart and work across instances.
+  - **Deliverables:**
+    - `RealtimeTickets`:
+      - only the SHA-256 hash is stored;
+      - single use through `DELETE … OUTPUT deleted.* WHERE TokenHash=@h AND ExpiresAt > SYSUTCDATETIME()`.
+    - `IdempotencyKeys`: `begin` is an INSERT, guarded by the primary key.
+    - A `MaintenanceService` that deletes expired rows in batches (`DELETE TOP (n)`). `server.ts` starts and stops it.
+    - Rate-limit counters stay in memory; the doc explains the Redis plan.
+  - **Acceptance:**
+    - Contract suites pass on both implementations.
+    - 20 parallel consumes of one ticket → exactly 1 succeeds.
+    - Cleanup is tested with fake time.
+  - **Doc:** `docs/phase-02/step-2.3.md`. **Prereq:** 2.1.
+
+- [ ] **2.4 Patients**
+  - **Goal:** patient records that receptionists and the voice agent can look up, with PHI protected.
+  - **Deliverables:**
+    - Patient fields:
+      - MRN (unique);
+      - name and date of birth;
+      - phone: E.164, indexed, not unique because families share phones;
+      - optional email;
+      - preferred language.
+    - CRUD, search (name, MRN, phone) and a caller lookup by phone.
+    - New role `staff` (receptionist). RBAC:
+      - staff and admin have full access;
+      - a doctor sees only their own patients (once appointments exist);
+      - a patient sees only their own record.
+    - **PHI masked in list responses.**
+    - `POST /patients/:id/reveal {field}` returns the value and writes an audit entry: who, when and which field, never the value.
+    - PHI keys are added to the logger redaction.
+    - Memory and SQL implementations, with a contract suite.
+  - **Acceptance:**
+    - The masking, reveal, RBAC and lookup tests pass.
+    - A log-capture test proves no PHI is logged.
+  - **Doc:** `docs/phase-02/step-2.4.md`. **Prereq:** 2.1, decisions D4 and D5.
+
+- [ ] **2.5 Clinic timezone + doctor availability**
+  - **Goal:** the clinic's local working hours, stored and calculated correctly across DST changes.
+  - **Deliverables:**
+    - `CLINIC_TIMEZONE`: default `Asia/Dhaka`, validated.
+    - `GET /settings/clinic`.
+    - Tables:
+      - `DoctorWeeklyHours`: day, start and end as local `TIME`;
+      - a slot length per doctor;
+      - `DoctorTimeOff`: a UTC range.
+    - `GET/PUT /doctors/:id/availability`, plus POST/DELETE for time-off.
+    - Everything is stored in UTC and converted at the edges.
+  - **Acceptance:**
+    - DST-correct tests, using `America/New_York` as well.
+    - Overlapping ranges are rejected.
+    - Contract suites pass.
+  - **Doc:** `docs/phase-02/step-2.5.md`. **Prereq:** 2.1, decision D7.
+
+- [ ] **2.6 Appointments**
+  - **Goal:** booking that can never double-book, even under concurrent requests.
+  - **Deliverables:**
+    - `GET /doctors/:id/slots?from&to`: weekly hours − time-off − booked − past.
+    - `POST /appointments` with an `Idempotency-Key` header:
+      - unique on (CreatedBy, IdempotencyKey);
+      - a retry returns the original appointment;
+      - the same key with a different body → 422.
+    - Reschedule (with `If-Match`), cancel (idempotent), lists by doctor/patient/status/date range, and a detail endpoint.
+    - **The database makes double booking impossible:**
+      - a fixed slot grid;
+      - a **filtered unique index** `(DoctorId, StartsAt) WHERE Status='booked'`;
+      - the booking runs in a transaction.
+      - The doc compares this approach with SERIALIZABLE + `UPDLOCK, HOLDLOCK` range checks and with `sp_getapplock`.
+    - The memory implementation uses a per-doctor mutex.
+  - **Acceptance:**
+    - **20 parallel bookings of one slot → exactly 1 succeeds (201) and 19 get 409 `SLOT_UNAVAILABLE`**, on both implementations.
+    - Reschedule and cancel races are tested.
+  - **Doc:** `docs/phase-02/step-2.6.md`. **Prereq:** 2.4, 2.5, decision D6.
+
+- [ ] **2.7 Dashboard APIs + complete OpenAPI**
+  - **Goal:** everything the dashboard needs, described by an exported OpenAPI file.
+  - **Deliverables:**
+    - `GET /dashboard/summary`: today in the clinic timezone (counts by status, the next appointments, doctors working today).
+    - `GET /me`.
+    - The same list/filter/sort/paging rules everywhere.
+    - OpenAPI covers **every** route: health, info, patients, availability, appointments and dashboard, plus the 409/412/428/503 responses.
+    - `ETag`, `If-Match` and `Idempotency-Key` headers are documented, and CORS exposes `ETag`.
+    - `npm run openapi:export` writes `openapi.json`, which is committed.
+  - **Acceptance:**
+    - A test compares the Express route table with the OpenAPI paths and fails if they differ.
+    - A test fails if `openapi.json` is stale.
+  - **Doc:** `docs/phase-02/step-2.7.md`. **Prereq:** 2.6.
+
+- [ ] **2.8 Phase 2 close**
+  - An independent review subagent; fix the confirmed issues.
+  - `docs/phase-02/summary.md`, with a 10-question quiz.
+  - Tag `phase-2-complete`, then **STOP**.
+
+## Phase 3: Clinic Dashboard UI (UI; API changes where noted)
+
+Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/phase-03/screenshots/`.
+
+- [ ] **3.1 Scaffold `dashboard/`**
+  - **Deliverables:**
+    - Vite + React + TypeScript strict, Tailwind, shadcn/ui init, ESLint.
+    - Vitest + Testing Library; Playwright + axe; a screenshot helper.
+    - `npm run api:generate`: openapi-typescript from `../voice-service/openapi.json`, plus `openapi-fetch`.
+    - `npm run check` (lint, typecheck, test, build).
+    - `git init`.
+  - **Acceptance:** all gates pass on an empty app, and the generated types compile.
+  - **Doc:** `dashboard/docs/phase-03/step-3.1.md`. **Prereq:** 2.7.
+- [ ] **3.2 Design system**
+  - **Tokens:**
+    - colors for light and dark;
+    - a type scale (Inter / system UI, tabular numbers);
+    - 8 px spacing, a radius scale, shadows;
+    - motion of 150–200 ms that respects reduced motion.
+  - **Components:**
+    - Button, Input, Select, Textarea, Checkbox;
+    - Dialog, Sheet/Drawer, Toast;
+    - DataTable: sticky header, fixed column widths, stacked cards on mobile;
+    - Badge, Card, Skeleton, EmptyState, PageHeader, Breadcrumb;
+    - Tabs, Tooltip, DropdownMenu, ConfirmDialog;
+    - **MaskedField** (reveals PHI one field at a time).
+  - **Also:** `docs/design-system.md` and a dev-only `/design` gallery.
+  - **Acceptance:** component tests, axe with zero serious issues, and screenshots at 1440/1024/390.
+- [ ] **3.3 App shell + auth + data layer**
+  - **Layout:**
+    - a fixed 240 px sidebar that collapses to a 72 px rail, and becomes a drawer on mobile;
+    - a 64 px header;
+    - only the main area scrolls;
+    - one page template.
+  - **Sign-in:**
+    - a dev-only mock user picker with a clear warning banner;
+    - the user is kept in memory and sessionStorage (no PHI); nothing goes in localStorage.
+  - **Also:** an idle-timeout warning, a TanStack Query client, an error boundary, a 404 page, and a clinic-timezone formatter.
+  - **Acceptance:** E2E sign-in and sign-out, keyboard navigation, and no layout shift between skeleton and content.
+- [ ] **3.4 Overview page:**
+  - today's appointments and key stats;
+  - the upcoming list;
+  - an empty "Live calls" placeholder.
+- [ ] **3.5 Doctors pages:**
+  - a list (search, filter, sort, paging), a detail page, and create/edit;
+  - a 409 shows an inline field error;
+  - a 412 shows a "changed by someone else, reload" dialog.
+- [ ] **3.6 Patients pages:**
+  - a list and a detail page, with PHI masked;
+  - per-field reveal through the audited endpoint;
+  - create/edit.
+- [ ] **3.7 Availability editor:**
+  - a weekly grid and a time-off list;
+  - shown in the clinic timezone, with the zone label visible.
+- [ ] **3.8 Appointments:**
+  - a day/week calendar built with CSS grid (no calendar library);
+  - a list view;
+  - a booking flow with a slot picker and an `Idempotency-Key`;
+  - reschedule;
+  - cancel, with a confirmation.
+- [ ] **3.9 Staff chat page:**
+  - tickets + WebSocket, resume, typing and presence;
+  - `/dev/chat` stays dev-only.
+- [ ] **3.10 Settings + polish + Phase 3 close**
+  - A settings page (timezone display, profile).
+  - A full responsive and accessibility pass.
+  - The review checks the screenshots against the UI/UX standards.
+  - Summary and tag, then **STOP**.
+
+## Phase 4: Twilio telephony
+
+- [ ] **4.0 [USER ACTION]** Before this phase, you need:
+  - a Twilio account (trial is fine);
+  - a voice-capable phone number (US numbers are cheapest for testing);
+  - an ngrok account, its authtoken, and ngrok installed;
+  - a staff phone number for handoff.
+  - I will write the exact steps to `docs/USER-ACTIONS.md`.
+- [ ] **4.1 Telephony interface + simulated provider; Twilio webhook security**
+  - **Deliverables:**
+    - `PUBLIC_BASE_URL` and `TRUST_PROXY_HOPS` set up for ngrok.
+    - A router for form-urlencoded webhooks.
+    - `X-Twilio-Signature` validation: HMAC-SHA1 over the exact public URL plus the sorted parameters, built as a `TwilioWebhookProvider` + verifier.
+  - **Acceptance:**
+    - Tests with known-good signature vectors pass.
+    - A tampered body, URL or proxy header → 401.
+- [ ] **4.2 Incoming call → TwiML `<Connect><Stream>`**
+  - A `Calls` table: CallSid unique; From/To treated as PHI; status; timestamps; optional `patientId`.
+  - Caller lookup by phone.
+  - A status-callback webhook and the call state machine.
+- [ ] **4.3 Media Streams WebSocket `/ws/v1/twilio/media`**
+  - The signature is checked at the upgrade.
+  - An `event` adapter for connected/start/media/mark/stop messages, carrying μ-law 8 kHz frames, with backpressure.
+  - A simulated Twilio media client.
+  - A `calls.live` channel for staff only.
+- [ ] **4.4 UI:**
+  - a Live Calls page: active calls, caller masked, duration, status;
+  - Call History: filters and a detail shell.
+- [ ] **4.5 Live test via ngrok [USER ACTION: place a call]**, then the Phase 4 close: review, summary, tag, **STOP**.
+
+## Phase 5: Speech-to-Text
+
+- [ ] **5.0 [USER ACTION]** A Deepgram account and API key.
+  - **Decision D9:** call languages.
+- [ ] **5.1 STT interface + simulated STT:** scripted interim and final transcripts with timings, plus endpointing events.
+- [ ] **5.2 Deepgram streaming adapter**
+  - μ-law 8 kHz, interim results, endpointing, keep-alive.
+  - Reconnection with buffered audio and backoff.
+  - An optional live test that runs only when a key is set.
+- [ ] **5.3 Transcript persistence**
+  - Final segments are stored per call with a sequence number.
+  - Interim segments are broadcast only, as droppable messages.
+  - Transcripts are PHI: redaction and a retention setting (decision D11).
+- [ ] **5.4 UI:** a live transcript panel in call detail: speaker labels, and auto-scroll that pauses when you scroll up. Then the Phase 5 close.
+
+## Phase 6: LLM conversation
+
+- [ ] **6.0 [USER ACTION]** An OpenAI API key and a billing limit.
+  - **Decision D10:** the model.
+- [ ] **6.1 LLM interface + simulated LLM:**
+  - scripted replies and tool calls;
+  - conversation state;
+  - a versioned receptionist system prompt.
+- [ ] **6.2 Tools wired into the Phase 2 services:**
+  - find a patient by phone;
+  - verify identity (name + date of birth) before any PHI or booking;
+  - list slots, book, reschedule, cancel;
+  - clinic info, and transfer to a human.
+  - Arguments are validated with Zod; idempotency keys are used.
+- [ ] **6.3 Guardrails:**
+  - no medical advice;
+  - emergency escalation (Bangladesh: 999) and human handoff;
+  - limits on tokens, cost, turns and time per call;
+  - tool calls are logged without PHI.
+- [ ] **6.4 OpenAI streaming adapter + evaluation harness:**
+  - golden conversation tests run against the simulated LLM;
+  - an optional live evaluation runs only when a key is set.
+- [ ] **6.5 UI:** a conversation log with tool calls and handoff alerts. Then the Phase 6 close.
+
+## Phase 7: Text-to-Speech + full real-time pipeline
+
+- [ ] **7.0 [USER ACTION]** An ElevenLabs API key and a chosen voice.
+- [ ] **7.1 TTS interface + simulated TTS,** plus audio utilities (PCM16 ↔ μ-law, resampling to 8 kHz) with tests.
+- [ ] **7.2 ElevenLabs streaming adapter:** sentence chunking from the LLM stream, and μ-law 8 kHz output where the provider supports it.
+- [ ] **7.3 Pipeline orchestrator**
+  - STT → LLM → TTS → Twilio frames and marks.
+  - Barge-in: clear the audio when the caller speaks.
+  - Cancellation through AbortSignal (the Week 1 Day 3 utilities).
+  - Provider fallbacks: "please hold", or a backup provider.
+- [ ] **7.4 Latency budget + measurement**
+  - A per-turn timeline, from end of speech to first audio byte.
+  - Targets: p50 < 1.5 s, p95 < 2.5 s.
+  - Metrics stored per turn.
+  - A load test with simulated providers.
+- [ ] **7.5 UI:** latency and call-quality analytics. Then the Phase 7 close.
+
+## Phase 8: Production readiness
+
+- [ ] **8.0 [USER ACTION]** An Azure subscription.
+  - **Decisions:** D12 (hosting), D13 (identity provider), the domain and the budget.
+- [ ] **8.1 Real JWT auth**
+  - API: JWKS validation and role claims.
+  - Dashboard: OIDC login with PKCE.
+  - Mock auth is removed from production builds.
+- [ ] **8.2 Redis:** rate limits, tickets, presence, and pub/sub fan-out across instances. Behind the existing interfaces, with contract tests.
+- [ ] **8.3 Observability:**
+  - OpenTelemetry traces and metrics;
+  - request and call correlation;
+  - an audit log for PHI access;
+  - dashboards.
+- [ ] **8.4 Security and privacy review for health data:**
+  - threat model, retention and deletion, encryption at rest;
+  - secrets in Key Vault;
+  - dependency audit, dashboard CSP, backups;
+  - a checklist of the regulations that apply, to confirm with a professional.
+- [ ] **8.5 Docker:**
+  - multi-stage builds for the API and the dashboard;
+  - docker-compose with SQL Server and Redis for local development.
+- [ ] **8.6 CI (GitHub Actions):**
+  - lint, typecheck and unit tests;
+  - integration tests against a SQL Server service container;
+  - build and E2E;
+  - a migration job.
+- [ ] **8.7 Azure deployment (Bicep)** [USER ACTION: subscription]:
+  - Container Apps for the API (with WebSockets);
+  - Static Web Apps for the dashboard;
+  - Azure SQL and Azure Cache for Redis;
+  - Key Vault and managed identity.
+- [ ] **8.8 Load test + runbook:**
+  - a load test covering REST, WebSocket and simulated calls;
+  - a runbook for incidents, migrations and rollback, and key rotation;
+  - the final review, then tag `v1.0.0`.
+
+---
+
+## Decisions
+
+### Already decided
+
+| # | Decision | Choice |
+|---|---|---|
+| D1 | Dashboard repository layout | Sibling repo `dashboard/` with its own git. The backend exports `openapi.json`; the dashboard generates its typed client from `../voice-service/openapi.json` |
+| D2 | UI stack | React, TS strict, Vite, Tailwind, shadcn/ui (Radix), lucide-react, TanStack Query, React Router, react-hook-form + Zod, openapi-typescript, **plus** `openapi-fetch` and ESLint |
+| D3 | Brand primary color | Teal (about `#0D9488`, contrast checked to AA), with slate neutrals |
+
+### Decisions needed from me (defaults are used unless you object)
+
+| # | Decision | Default | Why | Needed by |
+|---|---|---|---|---|
+| D4 | Add a `staff` (receptionist) role | Yes | Receptionists book for patients but are not admins | 2.4 |
+| D5 | MRN format | System-generated `MRN-000001` from a SQL `SEQUENCE` | Unique, easy to read out on the phone, contains no PHI | 2.4 |
+| D6 | Double-booking strategy | Fixed slot grid + filtered unique index + transaction | The database enforces it; simple and fast. The trade-offs are documented | 2.6 |
+| D7 | Time/zone library | Built-in `Temporal` if Node 26 ships it, otherwise Luxon (1 dependency) | DST-correct, no hand-written date math | 2.5 |
+| D8 | Where step docs live | In the repo that owns the code; ROADMAP and USER-ACTIONS stay here | Docs version together with their code | 3.1 |
+| D9 | Call languages | English first; Bangla after checking provider support | Provider support for Bangla varies | 5.0 |
+| D10 | LLM model | Chosen at 6.0 by measuring latency and price | Models and prices change fast | 6.0 |
+| D11 | Audio recording | Don't store call audio; store transcripts with a retention setting | Less PHI kept, less risk | 5.3 |
+| D12 | Hosting | Azure Container Apps + Static Web Apps + Azure SQL + Redis | You use Azure; Container Apps supports WebSockets | 8.0 |
+| D13 | Identity provider | Microsoft Entra ID | Fits Azure; managed identities; MFA | 8.0 |
+| D14 | Load-test tool | k6 (a separate binary, not an npm dependency) | Handles WebSockets; scriptable | 8.8 |

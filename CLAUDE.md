@@ -85,11 +85,84 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 - Analyze existing code before changing it; preserve existing behavior and tests.
 - Minimal, focused changes; don't modify unrelated files; no unnecessary dependencies.
 - No `any` in source code (strict TypeScript); comments only where the reason isn't obvious.
-- `npm run typecheck`, `npm run build` and `npm test` must all pass before a step is done.
+- `npm run typecheck`, `npm run build`, `npm test` and `npm run test:integration` must all pass before a step is done.
 - Dev-only features must be unreachable in production (and tested as such).
 - Never commit `.env` or secrets; never put secrets or PHI in logs or responses.
-- Each step gets one `docs/week-XX-day-YY.md` in beginner-friendly English (Mermaid diagrams, examples).
+- Each step gets one doc in beginner-friendly English (Mermaid diagrams, examples). Up to Week 2 Day 1: `docs/week-XX-day-YY.md`; from the roadmap on: `docs/phase-XX/step-X.Y.md`.
 - Windows: use ports other than 3000 for ad-hoc runs (the user's dev server often holds 3000); in PowerShell use `curl.exe`.
+- Every external provider (telephony, STT, LLM, TTS, identity, cache) sits behind an interface with a simulated implementation; everything must run and be tested with no paid service.
+
+## Execution Workflow (always follow)
+The plan lives in `docs/ROADMAP.md`; blocked items and instructions for the user live in `docs/USER-ACTIONS.md`.
+1. Read `docs/ROADMAP.md`, pick the first unchecked step, and state the plan briefly.
+2. Analyze the existing code; preserve behavior and conventions; make minimal, focused changes; no unnecessary dependencies; no `any`.
+3. Implement, then run every check: `typecheck`, `build`, `npm test`, `test:integration`, plus the UI gates for UI steps. Never weaken a test.
+4. Write `docs/phase-XX/step-X.Y.md` with:
+   - beginner-friendly English and Mermaid diagrams;
+   - how to try it on Windows (PowerShell / `curl.exe` / browser);
+   - 5 interview questions with answers;
+   - a closing "বাংলা সারসংক্ষেপ" (Bangla summary).
+5. Tick the step in ROADMAP.md, update the progress log here, and commit "Phase X.Y: <title>" in the affected repo. **Never push.**
+6. Continue with the next step of the same phase.
+
+**Stop conditions.** When one of these happens, write exact instructions to `docs/USER-ACTIONS.md` and tell the user:
+- a [USER ACTION];
+- a decision the user must make;
+- a test that cannot pass without weakening it;
+- the same error after 3 different fix attempts;
+- a destructive or irreversible change.
+
+**End of each phase:**
+1. An independent review subagent; it also checks the screenshots in UI phases.
+2. Fix the confirmed issues.
+3. Write `docs/phase-XX/summary.md`, with a 10-question quiz.
+4. Tag `phase-X-complete`.
+5. **STOP** until the user says "continue".
+
+Never put secrets in code, docs or commits: the user adds them to `.env`.
+
+## UI/UX Standards (every UI step; dashboard repo)
+- **Stack:**
+  - React, TypeScript strict, Vite, Tailwind, shadcn/ui (Radix), lucide-react;
+  - TanStack Query, React Router, react-hook-form + Zod;
+  - openapi-typescript + openapi-fetch, generated from `../voice-service/openapi.json`;
+  - ESLint.
+  - Nothing else without asking.
+- **Design:**
+  - tokens only (no hard-coded hex or pixel values in components);
+  - a calm neutral base (slate), one primary color (teal, about `#0D9488`, AA contrast), and semantic colors for success, warning, danger and info;
+  - one font with a type scale and tabular numbers.
+- **Look:**
+  - soft borders, subtle shadows, one radius scale;
+  - light theme first, dark theme through the same tokens;
+  - 150–200 ms motion that respects `prefers-reduced-motion`.
+- **States:** skeletons, empty states, inline errors, toasts, confirm dialogs for destructive actions.
+- **Layout:**
+  - a fixed shell: a 240 px sidebar that collapses to a 72 px rail, and a 64 px header; only the main area scrolls;
+  - one page template: breadcrumb, title, description, primary action;
+  - an 8 px grid and a max content width;
+  - no layout shift.
+- **Responsive:**
+  - desktop ≥ 1280 px;
+  - tablet 768–1279 px: sidebar rail;
+  - mobile < 768 px: drawer navigation, tables become stacked cards;
+  - never horizontal page scrolling.
+- **Accessibility:** WCAG 2.1 AA; full keyboard navigation; visible focus rings; focus traps in dialogs; labelled controls.
+- **PHI:**
+  - masked by default, revealed per field through the audited API;
+  - never stored in localStorage or sessionStorage, never logged to the console.
+- **Session and time:** an idle-timeout warning; dates shown in the clinic timezone with the zone label.
+- **Gates:**
+  - lint, typecheck, Vitest and build;
+  - Playwright E2E for the main flows;
+  - axe with zero serious violations;
+  - screenshots at 1440, 1024 and 390 px in `docs/phase-XX/screenshots/`.
+
+## Decisions made
+- **D1:** dashboard = sibling repo `D:\Projects\ai-healthcare-voice-agent\dashboard`; the backend exports `openapi.json`.
+- **D2:** UI stack as above.
+- **D3:** teal primary with slate neutrals.
+- Open decisions D4–D14, with their defaults: see `docs/ROADMAP.md`.
 
 ## Known future work
 - Rate limiting behind ngrok/cloud proxies: set `TRUST_PROXY_HOPS` correctly so `req.ip` is the real client.
@@ -108,4 +181,5 @@ Backend for an **AI Healthcare Voice Agent**, a learning project built one step 
 - **Week 1 Day 5**: WebSocket foundation (`ws`): secure upgrade, typed protocol + router, heartbeat, backpressure, limits, close codes, simulated audio stream, example client; 167 tests passing.
 - **Week 1 Day 6**: Deterministic timing tests (fake time, full parallelism, 10/10 runs); secure real-time chat: rooms/history REST, one-time WebSocket tickets, chat.join/leave/send/typing, idempotent sends, resume by sequence, presence, channel authorization, per-user rate limit, dev browser client `/dev/chat`; 214 tests passing. **Week 1 complete** (`docs/week-01-summary.md`).
 - **Week 2 Day 1**: SQL Server data access foundation: Kysely + tedious pool, `DATA_PROVIDER`/`DB_*` config (test DB isolation, production rules), startup check with backoff and classified errors, `/health/live` + `/health/ready`, migrations CLI + first migration (`dbo.Doctors`), migrated VoiceAgentDev and VoiceAgentTest (up/down/up); 247 unit/API tests + 23 integration tests passing.
-- **Next: Week 2 Day 2**: Doctors on SQL Server (`SqlServerDoctorRepository` behind `DoctorRepository`, chosen by `DATA_PROVIDER`).
+- **Roadmap**: `docs/ROADMAP.md` (Phases 2–8) + Execution Workflow + UI/UX Standards. Week 2 Day 1 = step 2.0.
+- **Next: Phase 2.1**: contract-test harness + Doctors on SQL Server.
