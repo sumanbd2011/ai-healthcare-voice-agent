@@ -164,6 +164,11 @@ How each step is executed (workflow, stop conditions, phase close): see `CLAUDE.
 
 Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/phase-03/screenshots/`.
 
+**Requirements carried from Phase 2 (apply to every Phase 3 step that touches these flows):**
+- **R1 Optimistic concurrency in forms:** every edit form sends `If-Match` with the `ETag` it loaded. A **412** shows a clear message: *"This record was changed by someone else. Reload to see the latest version."* (with a Reload action). Applies to 3.5, 3.6, 3.7 and 3.8.
+- **R2 Time-off warning:** when adding doctor time-off, the form first lists any **booked appointments inside that period** as a warning, before the user saves. Applies to 3.7.
+- **R3 Idempotent booking:** the booking form creates one `Idempotency-Key` per booking attempt and reuses it on a double-click or retry, so one attempt can never create two appointments. Applies to 3.8.
+
 - [ ] **3.1 Scaffold `dashboard/`**
   - **Deliverables:**
     - Vite + React + TypeScript strict, Tailwind, shadcn/ui init, ESLint.
@@ -206,19 +211,21 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 - [ ] **3.5 Doctors pages:**
   - a list (search, filter, sort, paging), a detail page, and create/edit;
   - a 409 shows an inline field error;
-  - a 412 shows a "changed by someone else, reload" dialog.
+  - a 412 shows a "changed by someone else, reload" dialog (R1).
 - [ ] **3.6 Patients pages:**
   - a list and a detail page, with PHI masked;
   - per-field reveal through the audited endpoint;
-  - create/edit.
+  - create/edit (`If-Match` + 412 reload dialog, R1).
 - [ ] **3.7 Availability editor:**
   - a weekly grid and a time-off list;
-  - shown in the clinic timezone, with the zone label visible.
+  - shown in the clinic timezone, with the zone label visible;
+  - the weekly-hours save sends `If-Match` and handles 412 (R1);
+  - adding time-off first shows the booked appointments inside that period as a warning (R2).
 - [ ] **3.8 Appointments:**
   - a day/week calendar built with CSS grid (no calendar library);
   - a list view;
-  - a booking flow with a slot picker and an `Idempotency-Key`;
-  - reschedule;
+  - a booking flow with a slot picker and an `Idempotency-Key` that is reused on a double-click or retry (R3);
+  - reschedule (`If-Match` required; 412 → reload dialog, R1);
   - cancel, with a confirmation.
 - [ ] **3.9 Staff chat page:**
   - tickets + WebSocket, resume, typing and presence;
@@ -360,9 +367,9 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 
 | # | Decision | Choice |
 |---|---|---|
-| D1 | Dashboard repository layout | Sibling repo `dashboard/` with its own git. The backend exports `openapi.json`; the dashboard generates its typed client from `../voice-service/openapi.json` |
-| D2 | UI stack | React, TS strict, Vite, Tailwind, shadcn/ui (Radix), lucide-react, TanStack Query, React Router, react-hook-form + Zod, openapi-typescript, **plus** `openapi-fetch` and ESLint |
-| D3 | Brand primary color | Teal (about `#0D9488`, contrast checked to AA), with slate neutrals |
+| D1 | Dashboard repository layout | **Confirmed (Phase 3 start):** sibling repo `D:\Projectsi-healthcare-voice-agent\dashboard` with **its own git repository**. The backend exports `openapi.json`; the dashboard generates its typed client from `../voice-service/openapi.json` |
+| D2 | UI stack | **Confirmed (Phase 3 start): the recommended defaults.** React, TS strict, Vite, Tailwind, shadcn/ui (Radix), lucide-react, TanStack Query, React Router, react-hook-form + Zod, openapi-typescript, **plus** `openapi-fetch` and ESLint |
+| D3 | Brand primary color | **Teal `#0F766E`** (confirmed at Phase 3 start; replaces the earlier "about `#0D9488`"). White text on it is about 5.5 : 1, so it passes WCAG AA for normal text. Slate neutrals |
 
 ### Decisions needed from me (defaults are used unless you object)
 

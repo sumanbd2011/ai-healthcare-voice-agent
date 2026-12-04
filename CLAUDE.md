@@ -148,7 +148,7 @@ Never put secrets in code, docs or commits: the user adds them to `.env`.
   - Nothing else without asking.
 - **Design:**
   - tokens only (no hard-coded hex or pixel values in components);
-  - a calm neutral base (slate), one primary color (teal, about `#0D9488`, AA contrast), and semantic colors for success, warning, danger and info;
+  - a calm neutral base (slate), one primary color (teal `#0F766E`, AA contrast), and semantic colors for success, warning, danger and info;
   - one font with a type scale and tabular numbers.
 - **Look:**
   - soft borders, subtle shadows, one radius scale;
@@ -179,7 +179,8 @@ Never put secrets in code, docs or commits: the user adds them to `.env`.
 ## Decisions made
 - **D1:** dashboard = sibling repo `D:\Projects\ai-healthcare-voice-agent\dashboard`; the backend exports `openapi.json`.
 - **D2:** UI stack as above.
-- **D3:** teal primary with slate neutrals.
+- **D3:** teal primary `#0F766E` with slate neutrals.
+- **Phase 3 carried requirements:** R1 edit forms send `If-Match` + 412 reload message; R2 time-off form warns about bookings in the period before saving; R3 booking form reuses one `Idempotency-Key` per attempt (see ROADMAP.md).
 - Open decisions D4–D14, with their defaults: see `docs/ROADMAP.md`.
 
 ## Known future work
