@@ -155,7 +155,7 @@ How each step is executed (workflow, stop conditions, phase close): see `CLAUDE.
     - A test fails if `openapi.json` is stale.
   - **Doc:** `docs/phase-02/step-2.7.md`. **Prereq:** 2.6.
 
-- [ ] **2.8 Phase 2 close**
+- [x] **2.8 Phase 2 close**
   - An independent review subagent; fix the confirmed issues.
   - `docs/phase-02/summary.md`, with a 10-question quiz.
   - Tag `phase-2-complete`, then **STOP**.

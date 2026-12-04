@@ -152,7 +152,13 @@ export class AppointmentService {
       throw AppError.notFound("Patient not found");
     }
     await this.findDoctorOrThrow(body.doctorId);
-    const slot = await this.requireSlot(body.doctorId, instant(body.startsAt));
+    let slot: WorkingInterval;
+    try {
+      slot = await this.requireSlot(body.doctorId, instant(body.startsAt));
+    } catch (error) {
+      if (error instanceof AppError && error.code === ERROR_CODES.SLOT_UNAVAILABLE) return this.replayOrConflict(actor.id, idempotencyKey, requestHash);
+      throw error;
+    }
 
     const nowIso = this.now().toISOString();
     let booked: AppointmentEntity | undefined;
@@ -175,7 +181,9 @@ export class AppointmentService {
         const winner = await this.appointments.findByIdempotencyKey(actor.id, idempotencyKey);
         if (winner !== undefined) return this.replay(winner, requestHash);
       }
-      if (error instanceof RangeOverlapError || (error instanceof DuplicateKeyError && error.field === "startsAt")) throw slotUnavailable();
+      if (error instanceof RangeOverlapError || (error instanceof DuplicateKeyError && error.field === "startsAt")) {
+        return this.replayOrConflict(actor.id, idempotencyKey, requestHash);
+      }
       throw error;
     }
     if (booked === undefined) throw AppError.notFound("Doctor not found");
@@ -213,7 +221,8 @@ export class AppointmentService {
       throw AppError.preconditionRequired("Send If-Match with the appointment's ETag to reschedule it");
     }
     const current = await this.readable(id, actor);
-    if (!isPrivileged(actor) && !actor.roles.includes("patient")) {
+    // readable() also admits the appointment's DOCTOR; doctors may not reschedule, even with a second role.
+    if (!isPrivileged(actor) && !(await this.isOwnPatient(current, actor))) {
       throw AppError.forbidden("Only staff, admins or the patient can reschedule");
     }
     const versions = ifMatch.any ? [current.version] : ifMatch.versions;
@@ -321,12 +330,26 @@ export class AppointmentService {
     }
     if (appointment !== undefined) {
       if (actor.roles.includes("doctor") && appointment.doctorId === actor.id.toLowerCase()) return appointment;
-      if (actor.roles.includes("patient")) {
-        const own = await this.patients.findByUserId(actor.id);
-        if (own !== undefined && own.id === appointment.patientId) return appointment;
-      }
+      if (await this.isOwnPatient(appointment, actor)) return appointment;
     }
     throw AppError.forbidden("You can only access your own appointments");
+  }
+
+  /** Is the actor the appointment's patient (a patient login linked to that patient record)? */
+  private async isOwnPatient(appointment: AppointmentEntity, actor: AuthenticatedUser): Promise<boolean> {
+    if (!actor.roles.includes("patient")) return false;
+    const own = await this.patients.findByUserId(actor.id);
+    return own !== undefined && own.id === appointment.patientId;
+  }
+
+  /**
+   * A slot conflict can be this request's OWN first attempt (same Idempotency-Key) that committed a
+   * moment ago, e.g. a client retry while the original was still running. Answer that like a retry.
+   */
+  private async replayOrConflict(actorId: string, idempotencyKey: string, requestHash: string): Promise<BookingResult> {
+    const winner = await this.appointments.findByIdempotencyKey(actorId, idempotencyKey);
+    if (winner !== undefined) return this.replay(winner, requestHash);
+    throw slotUnavailable();
   }
 
   private replay(earlier: AppointmentEntity, requestHash: string): BookingResult {

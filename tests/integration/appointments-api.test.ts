@@ -145,4 +145,17 @@ describe("Appointments REST on SQL Server (Asia/Dhaka, VoiceAgentTest)", { skip:
     assert.equal((await move({ "If-Match": etag })).status, 412);
     assert.equal((await book(SLOT, "old-slot")).status, 201);
   });
+
+  it("10 parallel requests with ONE Idempotency-Key → all 201 (1 booked + 9 replays), never 409; one row", async () => {
+    const results = await Promise.all(Array.from({ length: 10 }, () => book(SLOT, "parallel-retry-key")));
+    assert.deepEqual(
+      results.map((res) => res.status),
+      Array.from({ length: 10 }, () => 201),
+      results.map((res) => res.text).join(" | "),
+    );
+    assert.equal(new Set(results.map((res) => res.body.data.id)).size, 1);
+    assert.equal(results.filter((res) => res.headers.get("idempotent-replayed") === "true").length, 9);
+    const rows = await deps.database?.selectFrom("Appointments").select("Id").where("DoctorId", "=", doctorId).execute();
+    assert.equal(rows?.length, 1);
+  });
 });

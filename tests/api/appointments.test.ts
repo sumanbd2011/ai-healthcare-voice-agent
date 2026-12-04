@@ -274,4 +274,30 @@ describe("Appointments API (in memory, Asia/Dhaka)", () => {
     await request(url(`/appointments/${booked.body.data.id}/cancel`), { method: "POST", headers: STAFF });
     assert.equal((await request(patientUrl, { headers: DOCTOR })).status, 403);
   });
+
+  it("a retry racing its own first attempt (same Idempotency-Key) is answered as a replay, never 409", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () => book({ doctorId, patientId, startsAt: slotAt("03:00") }, STAFF, "parallel-retry-key")),
+    );
+    assert.deepEqual(
+      results.map((res) => res.status),
+      Array.from({ length: 10 }, () => 201),
+      results.map((res) => res.text).join(" | "),
+    );
+    assert.equal(new Set(results.map((res) => res.body.data.id)).size, 1, "one appointment");
+    assert.equal(results.filter((res) => res.headers.get("idempotent-replayed") === "true").length, 9);
+    assert.deepEqual(await slotsOf(), ["03:30", "04:00", "04:30", "05:00", "05:30"].map(slotAt));
+  });
+
+  it("a user who is both doctor and patient still can't reschedule another patient's appointment with them", async () => {
+    const created = await bookSlot(slotAt("03:00"));
+    const both = as(doctorId, "doctor,patient");
+    assert.equal((await request(url(`/appointments/${created.body.data.id}`), { headers: both })).status, 200, "may read: their appointment as doctor");
+    const res = await request(url(`/appointments/${created.body.data.id}`), {
+      method: "PATCH",
+      headers: { ...both, "If-Match": created.headers.get("etag") ?? "" },
+      body: { startsAt: slotAt("05:00") },
+    });
+    assert.equal(res.status, 403, res.text);
+  });
 });

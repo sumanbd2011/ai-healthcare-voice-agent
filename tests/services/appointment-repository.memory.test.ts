@@ -7,6 +7,7 @@ import { describeAppointmentRepositoryContract } from "../contracts/appointment-
 describeAppointmentRepositoryContract("in-memory", {
   create: async () => {
     const doctors = new InMemoryDoctorRepository();
-    return { doctors, patients: new InMemoryPatientRepository(), appointments: new InMemoryAppointmentRepository(doctors) };
+    const patients = new InMemoryPatientRepository();
+    return { doctors, patients, appointments: new InMemoryAppointmentRepository(doctors, patients) };
   },
 });

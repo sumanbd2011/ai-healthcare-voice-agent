@@ -303,6 +303,9 @@ describe("Doctors API", () => {
 
       const other = await request(`${api}/${MISSING_ID}`, { method: "PATCH", headers: self, body: { phone: "+15550100999" } });
       assert.equal(other.status, 403, "ownership is checked before existence, so no 404 leak");
+
+      const upper = await request(`${api}/${id}`, { method: "PATCH", headers: as(id.toUpperCase(), "doctor"), body: { phone: "+15550100998" } });
+      assert.equal(upper.status, 200, "IDs compare case-insensitively, like everywhere else");
     });
   });
 

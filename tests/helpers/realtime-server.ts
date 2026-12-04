@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import type { AppDependencies } from "../../src/dependencies.js";
 import type { AppMessageRouterOptions } from "../../src/realtime-router.js";
-import { request } from "./http.js";
+import { FETCH_BLOCKED_PORTS, request } from "./http.js";
 import { TestWsClient, type ConnectOptions } from "./ws-client.js";
 
 export interface RealtimeTestServerOptions {
@@ -32,7 +32,11 @@ export async function startRealtimeTestServer({ env = {}, overrides = {}, router
   const http = createServer(createApp(config, deps));
   const realtime = createRealtimeServer(config, deps, { router: createAppMessageRouter(config, deps, routerOptions) });
   realtime.attach(http);
-  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  // A random port fetch() refuses ("bad port") is replaced: listen again until it is a usable one.
+  do {
+    if (http.listening) await new Promise<void>((resolve) => http.close(() => resolve()));
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  } while (FETCH_BLOCKED_PORTS.has((http.address() as AddressInfo).port));
   const { port } = http.address() as AddressInfo;
   const origin = `http://127.0.0.1:${port}`;
   const wsUrl = `ws://127.0.0.1:${port}/ws/v1/realtime`;

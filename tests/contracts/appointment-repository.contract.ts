@@ -284,5 +284,50 @@ export function describeAppointmentRepositoryContract(name: string, options: App
         assert.equal(final?.startsAt, "2030-01-07T14:00:00.000Z");
       }
     });
+
+    it("races: 10 parallel bookings with ONE idempotency key → 1 booked, 9 DuplicateKeyError(idempotencyKey), never RangeOverlapError", async () => {
+      const { appointments, booking } = await setup();
+      const input = booking("2030-01-07T14:00:00.000Z", "2030-01-07T14:30:00.000Z", { idempotencyKey: "retry-race" });
+      const results = await Promise.allSettled(Array.from({ length: 10 }, () => appointments.book({ ...input })));
+      assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+      for (const result of results) {
+        if (result.status === "rejected") {
+          assert.ok(result.reason instanceof DuplicateKeyError, String(result.reason));
+          assert.equal(result.reason.field, "idempotencyKey", "a retry must be recognized as a retry, not as a taken slot");
+        }
+      }
+    });
+
+    it("deleting a patient or a doctor removes their appointments (ON DELETE CASCADE)", async () => {
+      const { appointments, doctors, patients, doctorId, patientId, booking } = await setup();
+      const other = await patients.create({
+        firstName: "Second",
+        lastName: "Patient",
+        dateOfBirth: "1985-05-05",
+        phone: "+15550100998",
+        email: null,
+        preferredLanguage: "en",
+        userId: null,
+        createdAt: AT,
+        updatedAt: AT,
+      });
+      const first = await appointments.book(booking("2030-01-07T14:00:00.000Z", "2030-01-07T14:30:00.000Z"));
+      const second = await appointments.book(booking("2030-01-07T15:00:00.000Z", "2030-01-07T15:30:00.000Z", { patientId: other.id }));
+      assert.ok(first && second);
+
+      assert.equal(await patients.delete(patientId), true);
+      assert.equal(await appointments.findById(first.id), undefined);
+      assert.equal(await appointments.findByIdempotencyKey(first.createdBy, first.idempotencyKey), undefined);
+      assert.equal(await appointments.hasBooked(doctorId, patientId), false);
+      assert.deepEqual(
+        (await appointments.findPage({ page: 1, pageSize: 10, sortOrder: "asc" })).items.map((item) => item.id),
+        [second.id],
+      );
+
+      assert.equal(await doctors.delete(doctorId), true);
+      assert.equal(await appointments.findById(second.id), undefined);
+      assert.deepEqual(await appointments.listBooked(doctorId, "2030-01-01T00:00:00.000Z", "2030-02-01T00:00:00.000Z"), []);
+      assert.equal((await appointments.findPage({ page: 1, pageSize: 10, sortOrder: "asc" })).totalRecords, 0);
+    });
   });
 }

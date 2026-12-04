@@ -2,7 +2,7 @@ import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 
 import { getUniqueViolation, runQuery } from "../../infrastructure/database/database-errors.js";
 import type { ChatMessagesTable, ChatRoomsTable, Database } from "../../infrastructure/database/database.types.js";
-import { isGuid } from "../../infrastructure/database/query-helpers.js";
+import { isGuid, topLimit } from "../../infrastructure/database/query-helpers.js";
 import { pageOffset, type PageRequest, type PageResult } from "../../utils/pagination.js";
 import { ROOM_TYPES, type RoomType } from "./chat.constants.js";
 import type { ChatMessageEntity, ChatRoomEntity } from "./chat.entity.js";
@@ -268,6 +268,7 @@ export class SqlServerChatMessageRepository implements ChatMessageRepository {
 
   async findAfter(roomId: string, afterSequence: number, limit: number): Promise<ChatMessageEntity[]> {
     if (!isGuid(roomId)) return [];
+    const top = topLimit(limit); // TOP (n) is inlined into the SQL text: validate before the query
     const rows = await runQuery(() =>
       this.db
         .selectFrom("ChatMessages")
@@ -275,7 +276,7 @@ export class SqlServerChatMessageRepository implements ChatMessageRepository {
         .where("RoomId", "=", roomId)
         .where("Sequence", ">", afterSequence)
         .orderBy("Sequence", "asc")
-        .top(limit)
+        .top(top)
         .execute(),
     );
     return rows.map(toMessage);
@@ -283,11 +284,12 @@ export class SqlServerChatMessageRepository implements ChatMessageRepository {
 
   async findBefore(roomId: string, beforeSequence: number | undefined, limit: number): Promise<ChatMessageEntity[]> {
     if (!isGuid(roomId)) return [];
+    const top = topLimit(limit);
     const rows = await runQuery(() => {
       let query = this.db.selectFrom("ChatMessages").selectAll().where("RoomId", "=", roomId);
       if (beforeSequence !== undefined) query = query.where("Sequence", "<", beforeSequence);
       // The newest `limit` older messages (a backwards range scan on the primary key)...
-      return query.orderBy("Sequence", "desc").top(limit).execute();
+      return query.orderBy("Sequence", "desc").top(top).execute();
     });
     // ...returned oldest first, like the in-memory implementation.
     return rows.reverse().map(toMessage);

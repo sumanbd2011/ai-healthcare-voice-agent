@@ -3,7 +3,7 @@ import { sql, type ExpressionBuilder, type Kysely, type Selectable, type Transac
 import { runQuery } from "../../infrastructure/database/database-errors.js";
 import type { AppointmentsTable, Database } from "../../infrastructure/database/database.types.js";
 import { fromRowVersion, isGuid, toRowVersions } from "../../infrastructure/database/query-helpers.js";
-import { InvalidStateError, RangeOverlapError, VersionMismatchError } from "../../repositories/repository-errors.js";
+import { DuplicateKeyError, InvalidStateError, RangeOverlapError, VersionMismatchError } from "../../repositories/repository-errors.js";
 import { pageOffset, type PageResult } from "../../utils/pagination.js";
 import {
   APPOINTMENT_STATUSES,
@@ -176,6 +176,16 @@ export class SqlServerAppointmentRepository implements AppointmentRepository {
       () =>
         this.db.transaction().execute(async (trx) => {
           if (!(await lockDoctor(trx, input.doctorId))) return undefined;
+          // The key BEFORE the overlap: a retry racing its own first attempt must be recognized as a
+          // retry (→ replay), not as someone else taking the slot. (Same order as in memory; a key
+          // reused for another doctor still ends at UQ_Appointments_CreatedBy_IdempotencyKey.)
+          const sameKey = await trx
+            .selectFrom("Appointments")
+            .select("Id")
+            .where("CreatedBy", "=", input.createdBy)
+            .where("IdempotencyKey", "=", input.idempotencyKey)
+            .executeTakeFirst();
+          if (sameKey !== undefined) throw new DuplicateKeyError("idempotencyKey");
           const conflict = await findOverlap(trx, input.doctorId, startsAt, endsAt);
           if (conflict !== undefined) throw new RangeOverlapError(conflict);
           const row = await trx
@@ -217,13 +227,21 @@ export class SqlServerAppointmentRepository implements AppointmentRepository {
           if (current.Status !== "booked") throw new InvalidStateError(current.Status);
           const conflict = await findOverlap(trx, current.DoctorId, startsAt, endsAt, current.Id);
           if (conflict !== undefined) throw new RangeOverlapError(conflict);
+          // Cancel does not take the doctor lock, so it can commit between the read above and this
+          // write. The version and status are therefore checked again IN the UPDATE (atomic).
           const row = await trx
             .updateTable("Appointments")
             .set({ StartsAt: startsAt, EndsAt: endsAt, UpdatedAt: new Date(changes.updatedAt) })
             .outputAll("inserted")
             .where("Id", "=", id)
-            .executeTakeFirstOrThrow();
-          return toAppointment(row);
+            .where("Status", "=", "booked")
+            .where("RowVersion", "in", toRowVersions([currentVersion]))
+            .executeTakeFirst();
+          if (row !== undefined) return toAppointment(row);
+          const latest = await trx.selectFrom("Appointments").select(["Status", "RowVersion"]).where("Id", "=", id).executeTakeFirst();
+          if (latest === undefined) return undefined;
+          if (!expectedVersions.some((version) => version.toUpperCase() === fromRowVersion(latest.RowVersion))) throw new VersionMismatchError();
+          throw new InvalidStateError(latest.Status);
         }),
       UNIQUE_FIELDS,
     );

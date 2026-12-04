@@ -87,6 +87,8 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
 
   const doctorRepository =
     overrides.doctorRepository ?? (database === null ? new InMemoryDoctorRepository() : new SqlServerDoctorRepository(database));
+  const patientRepository =
+    overrides.patientRepository ?? (database === null ? new InMemoryPatientRepository() : new SqlServerPatientRepository(database));
 
   return {
     database,
@@ -97,10 +99,8 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
       (database === null ? new InMemoryAvailabilityRepository(doctorRepository) : new SqlServerAvailabilityRepository(database)),
     appointmentRepository:
       overrides.appointmentRepository ??
-      (database === null ? new InMemoryAppointmentRepository(doctorRepository) : new SqlServerAppointmentRepository(database)),
-    patientRepository:
-      overrides.patientRepository ??
-      (database === null ? new InMemoryPatientRepository() : new SqlServerPatientRepository(database)),
+      (database === null ? new InMemoryAppointmentRepository(doctorRepository, patientRepository) : new SqlServerAppointmentRepository(database)),
+    patientRepository,
     phiAccessLog:
       overrides.phiAccessLog ??
       (database === null ? new InMemoryPhiAccessLogRepository() : new SqlServerPhiAccessLogRepository(database)),

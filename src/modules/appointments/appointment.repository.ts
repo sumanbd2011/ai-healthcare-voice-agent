@@ -11,6 +11,7 @@ import type { SortOrder } from "../../utils/common-schemas.js";
 import { KeyedMutex } from "../../utils/keyed-mutex.js";
 import { paginateArray, type PageRequest, type PageResult } from "../../utils/pagination.js";
 import type { DoctorRepository } from "../doctors/doctor.repository.js";
+import type { PatientRepository } from "../patients/patient.repository.js";
 
 export const APPOINTMENT_STATUSES = ["booked", "cancelled"] as const;
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
@@ -96,27 +97,33 @@ const versionMatches = (expected: readonly string[], current: string) => expecte
  * In-memory twin of SqlServerAppointmentRepository. A per-doctor KeyedMutex plays the role of
  * SQL Server's locked doctor row: book and reschedule of one doctor run one at a time.
  * Inside the lock, the checks and the write have no `await` between them.
+ * Like ON DELETE CASCADE, appointments of a deleted doctor or patient disappear.
  */
 export class InMemoryAppointmentRepository implements AppointmentRepository {
   private readonly doctors: DoctorRepository;
+  private readonly patients: PatientRepository;
   private readonly appointments = new Map<string, AppointmentEntity>();
   private readonly doctorLocks = new KeyedMutex();
 
-  constructor(doctors: DoctorRepository) {
+  constructor(doctors: DoctorRepository, patients: PatientRepository) {
     this.doctors = doctors;
+    this.patients = patients;
   }
 
   async findById(id: string): Promise<AppointmentEntity | undefined> {
+    await this.dropOrphans();
     const found = this.appointments.get(id.toLowerCase());
     return found === undefined ? undefined : structuredClone(found);
   }
 
   async findByIdempotencyKey(createdBy: string, idempotencyKey: string): Promise<AppointmentEntity | undefined> {
+    await this.dropOrphans();
     const found = this.findByKeySync(createdBy, idempotencyKey);
     return found === undefined ? undefined : structuredClone(found);
   }
 
   async findPage(query: AppointmentListQuery): Promise<PageResult<AppointmentEntity>> {
+    await this.dropOrphans();
     const doctorId = query.doctorId?.toLowerCase();
     const patientId = query.patientId?.toLowerCase();
     const direction = query.sortOrder === "asc" ? 1 : -1;
@@ -135,17 +142,20 @@ export class InMemoryAppointmentRepository implements AppointmentRepository {
   }
 
   async listBooked(doctorId: string, from: string, to: string): Promise<AppointmentEntity[]> {
+    await this.dropOrphans();
     return this.bookedOf(doctorId.toLowerCase())
       .filter((item) => overlaps(item, { startsAt: from, endsAt: to }))
       .map((item) => structuredClone(item));
   }
 
   async hasBooked(doctorId: string, patientId: string): Promise<boolean> {
+    await this.dropOrphans();
     const patient = patientId.toLowerCase();
     return this.bookedOf(doctorId.toLowerCase()).some((item) => item.patientId === patient);
   }
 
   async book(input: NewAppointment): Promise<AppointmentEntity | undefined> {
+    await this.dropOrphans();
     const doctorId = input.doctorId.toLowerCase();
     return this.doctorLocks.run(doctorId, async () => {
       if ((await this.doctors.findById(doctorId)) === undefined) return undefined;
@@ -169,6 +179,7 @@ export class InMemoryAppointmentRepository implements AppointmentRepository {
   }
 
   async reschedule(id: string, changes: RescheduleChanges, expectedVersions: readonly string[]): Promise<AppointmentEntity | undefined> {
+    await this.dropOrphans();
     const current = this.appointments.get(id.toLowerCase());
     if (current === undefined) return undefined;
     return this.doctorLocks.run(current.doctorId, async () => {
@@ -185,6 +196,7 @@ export class InMemoryAppointmentRepository implements AppointmentRepository {
   }
 
   async cancel(id: string, changes: CancelChanges, expectedVersions?: readonly string[]): Promise<AppointmentEntity | undefined> {
+    await this.dropOrphans();
     const current = this.appointments.get(id.toLowerCase());
     if (current === undefined) return undefined;
     if (current.status === "cancelled") return structuredClone(current);
@@ -199,6 +211,22 @@ export class InMemoryAppointmentRepository implements AppointmentRepository {
     };
     this.appointments.set(cancelled.id, cancelled);
     return structuredClone(cancelled);
+  }
+
+  /** The cascade: forget appointments whose doctor or patient no longer exists. Runs before every operation. */
+  private async dropOrphans(): Promise<void> {
+    const items = [...this.appointments.values()];
+    const missing = async (ids: Set<string>, exists: (id: string) => Promise<unknown>) => {
+      const results = await Promise.all([...ids].map(async (id) => ((await exists(id)) === undefined ? id : undefined)));
+      return new Set(results.filter((id) => id !== undefined));
+    };
+    const [goneDoctors, gonePatients] = await Promise.all([
+      missing(new Set(items.map((item) => item.doctorId)), (id) => this.doctors.findById(id)),
+      missing(new Set(items.map((item) => item.patientId)), (id) => this.patients.findById(id)),
+    ]);
+    for (const item of items) {
+      if (goneDoctors.has(item.doctorId) || gonePatients.has(item.patientId)) this.appointments.delete(item.id);
+    }
   }
 
   private bookedOf(doctorId: string): AppointmentEntity[] {

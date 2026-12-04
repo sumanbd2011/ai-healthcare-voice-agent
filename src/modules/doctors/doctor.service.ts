@@ -146,7 +146,7 @@ export class DoctorService {
   private assertDoctorCanSelfEdit(id: string, changes: PatchDoctorDto, actor: AuthenticatedUser): void {
     // Checked BEFORE loading the record, so a 403-vs-404 difference can't reveal
     // which doctor IDs exist. (Simplification: the doctor's user ID equals the doctor ID.)
-    if (!actor.roles.includes("doctor") || actor.id !== id) {
+    if (!actor.roles.includes("doctor") || actor.id.toLowerCase() !== id.toLowerCase()) {
       throw AppError.forbidden("Doctors can only update their own profile");
     }
     const allowed: readonly string[] = DOCTOR_SELF_EDITABLE_FIELDS;

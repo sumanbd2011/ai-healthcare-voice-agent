@@ -9,17 +9,34 @@ export interface TestServer {
   close(): Promise<void>;
 }
 
-/** Starts the app on a random free port, so tests never collide with a running dev server. */
-export function startTestServer(app: Express): Promise<TestServer> {
+/**
+ * Ports that fetch() refuses ("bad port", WHATWG Fetch spec), from 1024 up. Windows can hand out
+ * any port from 1024 as an ephemeral one, so a random port may be one of these.
+ */
+export const FETCH_BLOCKED_PORTS: ReadonlySet<number> = new Set([
+  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+]);
+
+function listenOnce(app: Express): Promise<Server> {
   return new Promise((resolve) => {
-    const server: Server = app.listen(0, "127.0.0.1", () => {
-      const { port } = server.address() as AddressInfo;
-      resolve({
-        origin: `http://127.0.0.1:${port}`,
-        close: () => new Promise((done) => server.close(() => done())),
-      });
-    });
+    const server: Server = app.listen(0, "127.0.0.1", () => resolve(server));
   });
+}
+
+/** Starts the app on a random free port, so tests never collide with a running dev server. */
+export async function startTestServer(app: Express): Promise<TestServer> {
+  let server = await listenOnce(app);
+  while (FETCH_BLOCKED_PORTS.has((server.address() as AddressInfo).port)) {
+    const blocked = server;
+    server = await listenOnce(app); // take a new port first, so the blocked one can't come straight back
+    await new Promise((done) => blocked.close(() => done(undefined)));
+  }
+  const { port } = server.address() as AddressInfo;
+  const listening = server;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    close: () => new Promise((done) => listening.close(() => done())),
+  };
 }
 
 export interface RequestOptions {
