@@ -169,7 +169,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 - **R2 Time-off warning:** when adding doctor time-off, the form first lists any **booked appointments inside that period** as a warning, before the user saves. Applies to 3.7.
 - **R3 Idempotent booking:** the booking form creates one `Idempotency-Key` per booking attempt and reuses it on a double-click or retry, so one attempt can never create two appointments. Applies to 3.8.
 
-- [ ] **3.1 Scaffold `dashboard/`**
+- [x] **3.1 Scaffold `dashboard/`** (done: `dashboard/docs/phase-03/step-3.1.md`)
   - **Deliverables:**
     - Vite + React + TypeScript strict, Tailwind, shadcn/ui init, ESLint.
     - Vitest + Testing Library; Playwright + axe; a screenshot helper.
