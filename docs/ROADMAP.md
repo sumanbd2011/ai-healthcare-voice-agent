@@ -178,7 +178,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
     - `git init`.
   - **Acceptance:** all gates pass on an empty app, and the generated types compile.
   - **Doc:** `dashboard/docs/phase-03/step-3.1.md`. **Prereq:** 2.7.
-- [ ] **3.2 Design system**
+- [x] **3.2 Design system** (done: `dashboard/docs/phase-03/step-3.2.md`, reference `dashboard/docs/design-system.md`)
   - **Tokens:**
     - colors for light and dark;
     - a type scale (Inter / system UI, tabular numbers);
