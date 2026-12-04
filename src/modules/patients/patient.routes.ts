@@ -23,20 +23,22 @@ import {
  *   POST    /                    staff, admin                    201 + Location + ETag
  *   GET     /lookup?phone=       staff, admin                    200 (all matches)
  *   GET     /me                  patient                         200 + ETag
- *   GET     /:id                 staff, admin, patient (own)     200 + ETag
+ *   GET     /:id                 staff, admin, patient (own),    200 + ETag
+ *                                doctor (their patients)
  *   PATCH   /:id                 staff, admin                    200 + ETag (If-Match)
  *   DELETE  /:id                 admin                           204 (If-Match)
- *   POST    /:id/reveal          staff, admin, patient (own)     200 (audited)
+ *   POST    /:id/reveal          staff, admin, patient (own),    200 (audited)
+ *                                doctor (their patients)
  *   GET     /:id/access-log      admin                           200 + pagination
  *
- * Doctors have no access yet: "their own patients" is defined by appointments (Phase 2.6).
+ * A doctor's "own patients" = patients with a booked appointment with them (checked in the service).
  * The fixed paths (/lookup, /me) are registered before /:id.
  */
 export function createPatientRouter(service: PatientService, authenticate: RequestHandler): Router {
   const router = Router();
   const controller = createPatientController(service);
   const staff = authorize("staff", "admin");
-  const staffOrSelf = authorize("staff", "admin", "patient");
+  const careTeam = authorize("staff", "admin", "patient", "doctor");
   const adminOnly = authorize("admin");
 
   router.use(authenticate);
@@ -59,14 +61,14 @@ export function createPatientRouter(service: PatientService, authenticate: Reque
 
   router
     .route("/:id")
-    .get(staffOrSelf, validateRequest(patientIdRequest), controller.getById)
+    .get(careTeam, validateRequest(patientIdRequest), controller.getById)
     .patch(staff, requireJsonBody, validateRequest(patchPatientRequest), controller.update)
     .delete(adminOnly, validateRequest(patientIdRequest), controller.remove)
     .all(methodNotAllowed(["GET", "HEAD", "PATCH", "DELETE"]));
 
   router
     .route("/:id/reveal")
-    .post(staffOrSelf, requireJsonBody, validateRequest(revealRequest), controller.reveal)
+    .post(careTeam, requireJsonBody, validateRequest(revealRequest), controller.reveal)
     .all(methodNotAllowed(["POST"]));
 
   router

@@ -134,6 +134,9 @@ describe("API docs (development)", () => {
     assert.equal(res.status, 200);
     assert.equal(res.body.openapi, "3.1.0");
     assert.deepEqual(Object.keys(res.body.paths).sort(), [
+      "/appointments",
+      "/appointments/{id}",
+      "/appointments/{id}/cancel",
       "/chat/rooms",
       "/chat/rooms/{id}",
       "/chat/rooms/{id}/members",
@@ -142,6 +145,7 @@ describe("API docs (development)", () => {
       "/doctors/{id}",
       "/doctors/{id}/availability",
       "/doctors/{id}/availability/intervals",
+      "/doctors/{id}/slots",
       "/doctors/{id}/time-off",
       "/doctors/{id}/time-off/{timeOffId}",
       "/patients",
@@ -176,6 +180,10 @@ describe("API docs (development)", () => {
       "TimeOffResponse",
       "AvailabilityIntervalsResponse",
       "ClinicSettingsResponse",
+      "BookAppointmentRequest",
+      "RescheduleAppointmentRequest",
+      "AppointmentResponse",
+      "SlotsResponse",
     ]) {
       assert.ok(schemas[name], name);
     }

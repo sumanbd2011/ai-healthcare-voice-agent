@@ -106,8 +106,13 @@ export class AppError extends Error {
     return new AppError({ message, statusCode: HTTP_STATUS.NOT_FOUND, code });
   }
 
-  static conflict(message: string, details?: ErrorDetails): AppError {
-    return new AppError({ message, statusCode: HTTP_STATUS.CONFLICT, code: ERROR_CODES.CONFLICT, details });
+  static conflict(message: string, details?: ErrorDetails, code: ErrorCode = ERROR_CODES.CONFLICT): AppError {
+    return new AppError({ message, statusCode: HTTP_STATUS.CONFLICT, code, details });
+  }
+
+  /** 428: the client must send a precondition (If-Match) for this request. */
+  static preconditionRequired(message: string): AppError {
+    return new AppError({ message, statusCode: HTTP_STATUS.PRECONDITION_REQUIRED, code: ERROR_CODES.PRECONDITION_REQUIRED });
   }
 
   /** 412: an `If-Match` precondition failed (optimistic concurrency): the client must reload and retry. */

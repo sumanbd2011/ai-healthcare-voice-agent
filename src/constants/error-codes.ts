@@ -13,6 +13,12 @@ export const ERROR_CODES = {
   METHOD_NOT_ALLOWED: "METHOD_NOT_ALLOWED",
   CONFLICT: "CONFLICT",
   PRECONDITION_FAILED: "PRECONDITION_FAILED",
+  /** 428: the request must be conditional (e.g. If-Match is required to reschedule). */
+  PRECONDITION_REQUIRED: "PRECONDITION_REQUIRED",
+  /** 409: the appointment slot is taken, in time-off, or overlaps another booking. */
+  SLOT_UNAVAILABLE: "SLOT_UNAVAILABLE",
+  /** 422: an Idempotency-Key was reused with a different request body. */
+  IDEMPOTENCY_KEY_REUSED: "IDEMPOTENCY_KEY_REUSED",
   INVALID_SIGNATURE: "INVALID_SIGNATURE",
   WEBHOOK_EVENT_IN_PROGRESS: "WEBHOOK_EVENT_IN_PROGRESS",
   PAYLOAD_TOO_LARGE: "PAYLOAD_TOO_LARGE",

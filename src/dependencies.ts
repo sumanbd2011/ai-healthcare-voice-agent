@@ -7,6 +7,8 @@ import type { AuthProvider } from "./interfaces/auth.interface.js";
 import type { IdempotencyStore } from "./interfaces/idempotency.interface.js";
 import type { HealthCheck } from "./interfaces/system.interface.js";
 import { InMemoryRateLimitStore, type RateLimitStore } from "./middleware/rate-limit.middleware.js";
+import { InMemoryAppointmentRepository, type AppointmentRepository } from "./modules/appointments/appointment.repository.js";
+import { SqlServerAppointmentRepository } from "./modules/appointments/appointment.sqlserver.repository.js";
 import { InMemoryAvailabilityRepository, type AvailabilityRepository } from "./modules/availability/availability.repository.js";
 import { SqlServerAvailabilityRepository } from "./modules/availability/availability.sqlserver.repository.js";
 import { PresenceTracker } from "./modules/chat/chat-presence.js";
@@ -44,6 +46,8 @@ export interface AppDependencies {
   readonly doctorRepository: DoctorRepository;
   /** Doctor weekly hours, slot length and time-off. */
   readonly availabilityRepository: AvailabilityRepository;
+  /** Appointments (no double booking: per-doctor lock + filtered unique index). */
+  readonly appointmentRepository: AppointmentRepository;
   /** Patient records (PHI). */
   readonly patientRepository: PatientRepository;
   /** Append-only audit of PHI reveals. */
@@ -91,6 +95,9 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
     availabilityRepository:
       overrides.availabilityRepository ??
       (database === null ? new InMemoryAvailabilityRepository(doctorRepository) : new SqlServerAvailabilityRepository(database)),
+    appointmentRepository:
+      overrides.appointmentRepository ??
+      (database === null ? new InMemoryAppointmentRepository(doctorRepository) : new SqlServerAppointmentRepository(database)),
     patientRepository:
       overrides.patientRepository ??
       (database === null ? new InMemoryPatientRepository() : new SqlServerPatientRepository(database)),

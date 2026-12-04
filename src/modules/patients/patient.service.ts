@@ -31,6 +31,9 @@ export interface Page<T> {
 
 const STALE_MESSAGE = "The patient record was changed by someone else. Reload it and try again.";
 
+/** "Is this doctor treating this patient?" Answered from appointments; injected to keep modules decoupled. */
+export type TreatingDoctorCheck = (doctorId: string, patientId: string) => Promise<boolean>;
+
 /** Staff (receptionists) and admins work with any patient record. */
 function isPrivileged(actor: AuthenticatedUser): boolean {
   return actor.roles.includes("staff") || actor.roles.includes("admin");
@@ -43,7 +46,8 @@ function isPrivileged(actor: AuthenticatedUser): boolean {
  *   staff, admin   every record
  *   patient        only the record linked to their own login (userId); anything else → 403,
  *                  the same answer whether or not the record exists
- *   doctor         none yet: "their own patients" needs appointments (Phase 2.6)
+ *   doctor         read + reveal only for THEIR patients: at least one booked appointment together
+ *                  (`isTreatingDoctor`); anything else → 403, whether or not the record exists
  *
  * PHI: every response is masked; `reveal` returns one real value and FIRST writes an audit entry.
  * If the audit write fails, the value is not returned (fail closed). Logs carry IDs only.
@@ -52,11 +56,18 @@ export class PatientService {
   private readonly patients: PatientRepository;
   private readonly accessLog: PhiAccessLogRepository;
   private readonly now: () => Date;
+  private readonly isTreatingDoctor: TreatingDoctorCheck;
 
-  constructor(patients: PatientRepository, accessLog: PhiAccessLogRepository, now: () => Date = () => new Date()) {
+  constructor(
+    patients: PatientRepository,
+    accessLog: PhiAccessLogRepository,
+    now: () => Date = () => new Date(),
+    isTreatingDoctor: TreatingDoctorCheck = async () => false,
+  ) {
     this.patients = patients;
     this.accessLog = accessLog;
     this.now = now;
+    this.isTreatingDoctor = isTreatingDoctor;
   }
 
   async list(query: ListPatientsQueryDto): Promise<Page<PatientResponseDto>> {
@@ -133,17 +144,22 @@ export class PatientService {
 
   // -------------------------------------------------------------------------
 
-  /** Loads a record the actor may read. Patients get the same 403 for "not yours" and "missing". */
+  /** Loads a record the actor may read. Patients and doctors get the same 403 for "not yours" and "missing". */
   private async readable(id: string, actor: AuthenticatedUser): Promise<PatientEntity> {
     const patient = await this.patients.findById(id);
     if (isPrivileged(actor)) {
       if (patient === undefined) throw this.notFound(id);
       return patient;
     }
-    if (patient === undefined || patient.userId === null || patient.userId !== actor.id) {
-      throw AppError.forbidden("Patients can only access their own record");
+    if (patient !== undefined) {
+      if (actor.roles.includes("patient") && patient.userId !== null && patient.userId === actor.id) return patient;
+      if (actor.roles.includes("doctor") && (await this.isTreatingDoctor(actor.id, patient.id))) return patient;
     }
-    return patient;
+    throw AppError.forbidden(
+      actor.roles.includes("doctor")
+        ? "Doctors can only access patients they have a booked appointment with"
+        : "Patients can only access their own record",
+    );
   }
 
   private versioned(patient: PatientEntity): VersionedPatient {

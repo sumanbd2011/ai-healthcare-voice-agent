@@ -121,7 +121,7 @@ How each step is executed (workflow, stop conditions, phase close): see `CLAUDE.
     - Contract suites pass.
   - **Doc:** `docs/phase-02/step-2.5.md`. **Prereq:** 2.1, decision D7.
 
-- [ ] **2.6 Appointments**
+- [x] **2.6 Appointments**
   - **Goal:** booking that can never double-book, even under concurrent requests.
   - **Deliverables:**
     - `GET /doctors/:id/slots?from&to`: weekly hours − time-off − booked − past.
@@ -370,7 +370,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 |---|---|---|---|---|
 | D4 | Add a `staff` (receptionist) role | Yes | Receptionists book for patients but are not admins | 2.4 |
 | D5 | MRN format | System-generated `MRN-000001` from a SQL `SEQUENCE` | Unique, easy to read out on the phone, contains no PHI | 2.4 |
-| D6 | Double-booking strategy | Fixed slot grid + filtered unique index + transaction | The database enforces it; simple and fast. The trade-offs are documented | 2.6 |
+| D6 | Double-booking strategy | **Resolved (2.6):** fixed slot grid + filtered unique index + transaction with a per-doctor row lock | The database enforces it; simple and fast. The trade-offs are documented | 2.6 |
 | D7 | Time/zone library | **Resolved (2.5):** built-in `Temporal` (Node 26 ships it); no Luxon | DST-correct, no hand-written date math | 2.5 |
 | D8 | Where step docs live | In the repo that owns the code; ROADMAP and USER-ACTIONS stay here | Docs version together with their code | 3.1 |
 | D9 | Call languages | English first; Bangla after checking provider support | Provider support for Bangla varies | 5.0 |

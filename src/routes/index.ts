@@ -4,6 +4,8 @@ import { config } from "../config/index.js";
 import { createDependencies, type AppDependencies } from "../dependencies.js";
 import type { AppConfig } from "../interfaces/app-config.interface.js";
 import { createAuthenticate } from "../middleware/auth.middleware.js";
+import { createAppointmentRouter, createDoctorSlotsRouter } from "../modules/appointments/appointment.routes.js";
+import { AppointmentService } from "../modules/appointments/appointment.service.js";
 import { createAvailabilityRouter, createSettingsRouter } from "../modules/availability/availability.routes.js";
 import { AvailabilityService } from "../modules/availability/availability.service.js";
 import { createChatRouter } from "../modules/chat/chat.routes.js";
@@ -37,11 +39,27 @@ export function createApiRouter(
     createHealthRouter(createReadinessService(deps.healthChecks, { includeReasons: !appConfig.isProduction })),
   );
   const availabilityService = new AvailabilityService(deps.doctorRepository, deps.availabilityRepository, appConfig.clinic.timeZone);
+  const appointmentService = new AppointmentService({
+    appointments: deps.appointmentRepository,
+    availability: deps.availabilityRepository,
+    doctors: deps.doctorRepository,
+    patients: deps.patientRepository,
+    timeZone: appConfig.clinic.timeZone,
+  });
   apiRouter.use("/settings", createSettingsRouter(availabilityService, authenticate));
-  // Availability sub-routes first: they match only /doctors/:id/availability... and /doctors/:id/time-off...
+  // Doctor sub-routes first: they match only /doctors/:id/availability..., /time-off... and /slots.
   apiRouter.use("/doctors", createAvailabilityRouter(availabilityService, authenticate));
+  apiRouter.use("/doctors", createDoctorSlotsRouter(appointmentService, authenticate));
   apiRouter.use("/doctors", createDoctorRouter(new DoctorService(deps.doctorRepository), authenticate));
-  apiRouter.use("/patients", createPatientRouter(new PatientService(deps.patientRepository, deps.phiAccessLog), authenticate));
+  apiRouter.use("/appointments", createAppointmentRouter(appointmentService, authenticate));
+  apiRouter.use(
+    "/patients",
+    createPatientRouter(
+      // Doctors may read the patients they have a booked appointment with.
+      new PatientService(deps.patientRepository, deps.phiAccessLog, undefined, appointmentService.isTreatingDoctor),
+      authenticate,
+    ),
+  );
   apiRouter.use(
     "/chat",
     createChatRouter(new ChatService(deps.chatRoomRepository, deps.chatMessageRepository), authenticate),

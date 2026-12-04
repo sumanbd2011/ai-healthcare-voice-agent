@@ -18,6 +18,16 @@ import {
   listRoomsQuerySchema,
 } from "../chat/chat.schemas.js";
 import {
+  appointmentResponseSchema,
+  bookAppointmentBodySchema,
+  listAppointmentsQuerySchema,
+  MAX_APPOINTMENT_PAGE_SIZE,
+  rescheduleBodySchema,
+  slotResponseSchema,
+  slotsQuerySchema,
+  slotsResponseSchema,
+} from "../appointments/appointment.schemas.js";
+import {
   availabilityIntervalsResponseSchema,
   clinicSettingsResponseSchema,
   createTimeOffBodySchema,
@@ -84,6 +94,11 @@ const componentSchemas = [
   workingIntervalResponseSchema,
   availabilityIntervalsResponseSchema,
   clinicSettingsResponseSchema,
+  bookAppointmentBodySchema,
+  rescheduleBodySchema,
+  appointmentResponseSchema,
+  slotResponseSchema,
+  slotsResponseSchema,
 ] as const;
 
 // "input" = what clients SEND (fields with defaults become optional).
@@ -226,6 +241,11 @@ const singlePatientResponse = (description: string) => ({
   headers: { ETag: { $ref: "#/components/headers/ETag" } },
   content: json(successEnvelope(ref(patientResponseSchema))),
 });
+const singleAppointmentResponse = (description: string) => ({
+  description,
+  headers: { ETag: { $ref: "#/components/headers/ETag" } },
+  content: json(successEnvelope(ref(appointmentResponseSchema))),
+});
 const paginatedOf = (schema: z.ZodType, description: string) => ({
   description,
   content: json(successEnvelope({ type: "array", items: ref(schema) }, { pagination: { $ref: "#/components/schemas/Pagination" } })),
@@ -274,6 +294,12 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         description:
           "Clinic time zone, doctor weekly hours (local wall-clock time in CLINIC_TIMEZONE) and time-off (UTC ranges). " +
           "Instants are returned in UTC and as local time with the offset of that moment, so DST changes are explicit.",
+      },
+      {
+        name: "Appointments",
+        description:
+          "Booking on a fixed slot grid. Double booking is impossible (per-doctor lock + a filtered unique index). " +
+          "POST needs an Idempotency-Key; rescheduling needs If-Match. Responses are Cache-Control: no-store.",
       },
       { name: "Webhooks", description: "Signed machine-to-machine callbacks" },
       { name: "Chat", description: "Rooms and message history (live messages use the WebSocket)" },
@@ -489,6 +515,124 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
             403: errorRef("Forbidden"),
             404: errorRef("NotFound"),
             422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/doctors/{id}/slots": {
+        parameters: idParameters,
+        get: {
+          tags: ["Appointments"],
+          summary: "Free future slots of a doctor",
+          description:
+            "Any signed-in role. Weekly hours cut into slotMinutes slots, minus time-off, booked appointments and the past. " +
+            "`from`/`to` are local dates in the clinic's zone (inclusive, at most 31 days).",
+          security: doctorSecurity,
+          parameters: parametersFrom(slotsQuerySchema, "query"),
+          responses: {
+            200: { description: "Free slots", content: json(successEnvelope(ref(slotsResponseSchema))) },
+            401: errorRef("Unauthorized"),
+            404: errorRef("NotFound"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/appointments": {
+        get: {
+          tags: ["Appointments"],
+          summary: "List appointments (paginated, by start time)",
+          description: `Staff and admin: all. Doctors: only their own; patients: only their own (other filters → 403). Page size up to ${MAX_APPOINTMENT_PAGE_SIZE}.`,
+          security: doctorSecurity,
+          parameters: parametersFrom(listAppointmentsQuerySchema, "query"),
+          responses: {
+            200: paginatedOf(appointmentResponseSchema, "One page of appointments"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            422: errorRef("ValidationError"),
+          },
+        },
+        post: {
+          tags: ["Appointments"],
+          summary: "Book an appointment",
+          description:
+            "Staff, admin, or a patient for their own record. `startsAt` must be a free slot from GET /doctors/{id}/slots. " +
+            "Send a new Idempotency-Key per booking attempt and the SAME key when retrying: a retry returns the original " +
+            "appointment (201, Idempotent-Replayed: true); the same key with a different body → 422 IDEMPOTENCY_KEY_REUSED.",
+          security: doctorSecurity,
+          parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }],
+          requestBody: { required: true, content: json(ref(bookAppointmentBodySchema)) },
+          responses: {
+            201: {
+              description: "Booked (or the replay of an earlier identical request)",
+              headers: {
+                ETag: { $ref: "#/components/headers/ETag" },
+                "Idempotent-Replayed": { description: '"true" when this answers an earlier request with the same key', schema: { type: "string" } },
+              },
+              content: json(successEnvelope(ref(appointmentResponseSchema))),
+            },
+            400: errorRef("BadRequest"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            409: errorRef("SlotUnavailable"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/appointments/{id}": {
+        parameters: idParameters,
+        get: {
+          tags: ["Appointments"],
+          summary: "Get an appointment",
+          description: "Staff and admin: any (404 if missing). Doctors and patients: only their own; anything else is 403.",
+          security: doctorSecurity,
+          responses: {
+            200: singleAppointmentResponse("The appointment"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            422: errorRef("ValidationError"),
+          },
+        },
+        patch: {
+          tags: ["Appointments"],
+          summary: "Reschedule to another free slot of the same doctor",
+          description: "Staff, admin, or the patient. If-Match is REQUIRED (428 without it). Cancelled or started appointments → 409.",
+          security: doctorSecurity,
+          parameters: [{ ...ifMatchParameter }],
+          requestBody: { required: true, content: json(ref(rescheduleBodySchema)) },
+          responses: {
+            200: singleAppointmentResponse("Rescheduled"),
+            400: errorRef("BadRequest"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            409: errorRef("SlotUnavailable"),
+            412: errorRef("PreconditionFailed"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+            428: errorRef("PreconditionRequired"),
+          },
+        },
+      },
+      "/appointments/{id}/cancel": {
+        parameters: idParameters,
+        post: {
+          tags: ["Appointments"],
+          summary: "Cancel an appointment (idempotent)",
+          description:
+            "Staff, admin, the patient or the doctor. Cancelling a cancelled appointment returns it unchanged (200). " +
+            "If-Match is optional. Started appointments → 409. The slot becomes free again.",
+          security: doctorSecurity,
+          parameters: [ifMatchParameter],
+          responses: {
+            200: singleAppointmentResponse("Cancelled"),
+            400: errorRef("BadRequest"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            409: errorRef("Conflict"),
+            412: errorRef("PreconditionFailed"),
           },
         },
       },
@@ -801,6 +945,14 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         UnsupportedMediaType: { description: "Content-Type must be application/json", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
         ValidationError: { description: "Request failed validation", content: json({ $ref: "#/components/schemas/ValidationErrorResponse" }) },
         TooManyRequests: { description: "Rate limit exceeded (see Retry-After)", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        SlotUnavailable: {
+          description: "SLOT_UNAVAILABLE: the slot was taken, is in time-off, or overlaps another booking. Pick another slot.",
+          content: json({ $ref: "#/components/schemas/ErrorResponse" }),
+        },
+        PreconditionRequired: {
+          description: "PRECONDITION_REQUIRED: send If-Match with the ETag from your last read.",
+          content: json({ $ref: "#/components/schemas/ErrorResponse" }),
+        },
         PreconditionFailed: {
           description: "If-Match did not match the current version: someone else changed the resource. Reload it (GET) and retry.",
           content: json({ $ref: "#/components/schemas/ErrorResponse" }),
@@ -813,6 +965,14 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         },
       },
       parameters: {
+        IdempotencyKey: {
+          name: "Idempotency-Key",
+          in: "header",
+          required: true,
+          description: "A unique value per booking attempt (e.g. a UUID); reuse it only to retry the SAME request. 1-100 of A-Z a-z 0-9 _ . : -",
+          schema: { type: "string", pattern: "^[A-Za-z0-9_.:-]{1,100}$" },
+          example: "3f6c1c9e-booking-1",
+        },
         IfMatch: {
           name: "If-Match",
           in: "header",

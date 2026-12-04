@@ -90,6 +90,30 @@ export function expandWeeklyHours(
   return intervals.sort((a, b) => Temporal.Instant.compare(a.startsAt, b.startsAt));
 }
 
+/**
+ * The fixed slot grid: back-to-back slots of `slotMinutes` from the START of each interval; a
+ * remainder shorter than one slot is dropped. Built from the weekly-hours intervals BEFORE
+ * time-off is removed, so time-off removes whole slots instead of shifting the grid.
+ */
+export function slotsOf(intervals: readonly WorkingInterval[], slotMinutes: number): WorkingInterval[] {
+  const slots: WorkingInterval[] = [];
+  for (const interval of intervals) {
+    let startsAt = interval.startsAt;
+    for (;;) {
+      const endsAt = startsAt.add({ minutes: slotMinutes });
+      if (Temporal.Instant.compare(endsAt, interval.endsAt) > 0) break;
+      slots.push({ date: interval.date, startsAt, endsAt });
+      startsAt = endsAt;
+    }
+  }
+  return slots;
+}
+
+/** True when the half-open ranges [a.startsAt, a.endsAt) and [b.startsAt, b.endsAt) share any instant. */
+export function rangesOverlap(a: InstantRange, b: InstantRange): boolean {
+  return Temporal.Instant.compare(a.startsAt, b.endsAt) < 0 && Temporal.Instant.compare(a.endsAt, b.startsAt) > 0;
+}
+
 /** Removes every `cut` (e.g. time-off) from the intervals; pieces that remain keep their local date. */
 export function subtractRanges(intervals: readonly WorkingInterval[], cuts: readonly InstantRange[]): WorkingInterval[] {
   let remaining = [...intervals];

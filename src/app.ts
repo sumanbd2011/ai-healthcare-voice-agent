@@ -51,10 +51,11 @@ export function createApp(
         "Content-Type",
         "Authorization",
         "If-Match",
+        "Idempotency-Key",
         REQUEST_ID_HEADER,
         ...(appConfig.auth.mode === "mock" ? [DEV_USER_ID_HEADER, DEV_USER_ROLES_HEADER] : []),
       ],
-      exposedHeaders: [REQUEST_ID_HEADER, "Location", "ETag", "Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"],
+      exposedHeaders: [REQUEST_ID_HEADER, "Location", "ETag", "Idempotent-Replayed", "Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"],
     }),
   );
   app.use(requestLogger);

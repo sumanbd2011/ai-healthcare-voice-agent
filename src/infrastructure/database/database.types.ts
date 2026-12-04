@@ -158,6 +158,29 @@ export interface DoctorTimeOffTable {
   CreatedAt: Date;
 }
 
+/** dbo.Appointments (migration 006). UX_Appointments_DoctorId_StartsAt_Booked prevents double booking. */
+export interface AppointmentsTable {
+  Id: Generated<string>;
+  DoctorId: string;
+  PatientId: string;
+  /** UTC, half-open [StartsAt, EndsAt). */
+  StartsAt: Date;
+  EndsAt: Date;
+  /** 'booked' | 'cancelled' (CK_Appointments_Status). */
+  Status: Generated<string>;
+  /** May contain PHI. Never log it. */
+  Reason: string | null;
+  CreatedBy: string;
+  IdempotencyKey: string;
+  /** Lowercase hex SHA-256 of the normalized booking request. */
+  RequestHash: string;
+  CreatedAt: Date;
+  UpdatedAt: Date;
+  CancelledAt: Date | null;
+  CancelledBy: string | null;
+  RowVersion: ColumnType<Buffer, never, never>;
+}
+
 /** Every table Kysely knows about. Add a property per table as migrations create them. */
 export interface Database {
   Doctors: DoctorsTable;
@@ -171,4 +194,5 @@ export interface Database {
   DoctorSchedules: DoctorSchedulesTable;
   DoctorWeeklyHours: DoctorWeeklyHoursTable;
   DoctorTimeOff: DoctorTimeOffTable;
+  Appointments: AppointmentsTable;
 }

@@ -69,15 +69,15 @@ export const putScheduleBodySchema = z
   .meta({ id: "PutDoctorScheduleRequest" });
 
 /** An exact instant WITH its offset ("2026-03-09T09:00:00-04:00" or "...Z"), normalized to UTC. */
-const instant = z.iso
+export const instantSchema = z.iso
   .datetime({ offset: true })
   .transform((value) => toUtcString(Temporal.Instant.from(value)))
   .meta({ example: "2026-12-24T09:00:00+06:00" });
 
 export const createTimeOffBodySchema = z
   .strictObject({
-    startsAt: instant.describe("Start (inclusive), ISO 8601 with offset or Z"),
-    endsAt: instant.describe("End (exclusive), ISO 8601 with offset or Z"),
+    startsAt: instantSchema.describe("Start (inclusive), ISO 8601 with offset or Z"),
+    endsAt: instantSchema.describe("End (exclusive), ISO 8601 with offset or Z"),
     reason: z.string().trim().min(1).max(200).nullable().default(null).describe("Optional, shown only to staff, admins and the doctor"),
   })
   .superRefine((value, ctx) => {

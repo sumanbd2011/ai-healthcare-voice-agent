@@ -42,3 +42,15 @@ export class RangeOverlapError extends RepositoryError {
     this.conflictingId = conflictingId;
   }
 }
+
+/** The record is not in a state that allows the change (e.g. rescheduling a cancelled appointment). */
+export class InvalidStateError extends RepositoryError {
+  override readonly name = "InvalidStateError";
+  /** The record's current state, e.g. "cancelled". */
+  readonly state: string;
+
+  constructor(state: string) {
+    super(`The record is ${state}`);
+    this.state = state;
+  }
+}

@@ -6,6 +6,8 @@ import {
   dayNumber,
   expandWeeklyHours,
   minutesOfDay,
+  rangesOverlap,
+  slotsOf,
   subtractRanges,
   todayIn,
   toLocalString,
@@ -172,5 +174,31 @@ describe("subtractRanges", () => {
         ["2026-12-07", "2026-12-07T09:00:00.000Z", "2026-12-07T11:00:00.000Z"],
       ],
     );
+  });
+});
+
+describe("slotsOf (the fixed slot grid)", () => {
+  it("cuts each interval from its start into back-to-back slots and drops a too-short remainder", () => {
+    const intervals = expandWeeklyHours([{ day: "monday", start: "09:00", end: "10:40" }], DHAKA, date("2026-12-07"), 1);
+    assert.deepEqual(utc(slotsOf(intervals, 30)), [
+      ["2026-12-07", "2026-12-07T03:00:00.000Z", "2026-12-07T03:30:00.000Z"],
+      ["2026-12-07", "2026-12-07T03:30:00.000Z", "2026-12-07T04:00:00.000Z"],
+      ["2026-12-07", "2026-12-07T04:00:00.000Z", "2026-12-07T04:30:00.000Z"],
+    ]);
+  });
+
+  it("keeps local slot times across DST (New York, 09:00 before and after spring-forward)", () => {
+    const hours = [{ day: "monday", start: "09:00", end: "09:30" }] as const;
+    const slots = slotsOf(expandWeeklyHours(hours, NEW_YORK, date("2026-03-02"), 8), 15);
+    assert.deepEqual(
+      slots.map((slot) => toLocalString(slot.startsAt, NEW_YORK)),
+      ["2026-03-02T09:00:00-05:00", "2026-03-02T09:15:00-05:00", "2026-03-09T09:00:00-04:00", "2026-03-09T09:15:00-04:00"],
+    );
+  });
+
+  it("rangesOverlap is half-open", () => {
+    const range = (a: string, b: string) => ({ startsAt: at(a), endsAt: at(b) });
+    assert.equal(rangesOverlap(range("2026-01-01T09:00:00Z", "2026-01-01T10:00:00Z"), range("2026-01-01T10:00:00Z", "2026-01-01T11:00:00Z")), false);
+    assert.equal(rangesOverlap(range("2026-01-01T09:00:00Z", "2026-01-01T10:00:00Z"), range("2026-01-01T09:59:00Z", "2026-01-01T11:00:00Z")), true);
   });
 });

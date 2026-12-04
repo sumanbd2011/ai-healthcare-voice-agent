@@ -26,6 +26,7 @@ const ALL_TABLES = [
   "DoctorSchedules",
   "DoctorWeeklyHours",
   "DoctorTimeOff",
+  "Appointments",
 ] as const;
 
 describe("Migrations (VoiceAgentTest)", { skip: integrationSkip }, () => {
@@ -291,6 +292,37 @@ describe("Migrations (VoiceAgentTest)", { skip: integrationSkip }, () => {
       SELECT name FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.DoctorTimeOff') AND type_desc = N'CLUSTERED'
     `.execute(db);
     assert.deepEqual(clustered, [{ name: "IX_DoctorTimeOff_DoctorId_StartsAt" }]);
+  });
+
+  it("creates dbo.Appointments: the filtered unique slot index, per-user idempotency keys, cascading keys", async () => {
+    const { rows: indexes } = await sql<{ name: string; isUnique: boolean; filter: string | null }>`
+      SELECT name, is_unique AS isUnique, filter_definition AS filter FROM sys.indexes
+      WHERE object_id = OBJECT_ID(N'dbo.Appointments') AND is_primary_key = 0 AND name IS NOT NULL ORDER BY name
+    `.execute(db);
+    assert.deepEqual(indexes, [
+      { name: "IX_Appointments_DoctorId_StartsAt", isUnique: false, filter: null },
+      { name: "IX_Appointments_PatientId_StartsAt", isUnique: false, filter: null },
+      { name: "IX_Appointments_StartsAt", isUnique: false, filter: null },
+      { name: "UQ_Appointments_CreatedBy_IdempotencyKey", isUnique: true, filter: null },
+      { name: "UX_Appointments_DoctorId_StartsAt_Booked", isUnique: true, filter: "([Status]='booked')" },
+    ]);
+
+    const { rows: keys } = await sql<{ name: string; action: string }>`
+      SELECT name, delete_referential_action_desc AS action FROM sys.foreign_keys
+      WHERE parent_object_id = OBJECT_ID(N'dbo.Appointments') ORDER BY name
+    `.execute(db);
+    assert.deepEqual(
+      keys.map(({ name, action }) => `${name} ${action}`),
+      ["FK_Appointments_Doctors CASCADE", "FK_Appointments_Patients CASCADE"],
+    );
+
+    const { rows: checks } = await sql<{ name: string }>`
+      SELECT name FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.Appointments') ORDER BY name
+    `.execute(db);
+    assert.deepEqual(
+      checks.map(({ name }) => name),
+      ["CK_Appointments_Cancelled", "CK_Appointments_Range", "CK_Appointments_Status"],
+    );
   });
 
   it("migrating to latest again is a no-op", async () => {
