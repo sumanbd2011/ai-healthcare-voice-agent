@@ -8,6 +8,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit && tsc -p tests/tsconfig.json",
+    "openapi:export": "tsx src/modules/docs/openapi-export.cli.ts",
     "examples": "tsx src/examples/typescript-fundamentals/index.ts",
     "examples:async": "tsx src/examples/async/index.ts",
     "test": "tsx --test \"tests/{api,services,utils}/**/*.test.ts\"",

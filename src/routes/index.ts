@@ -9,6 +9,8 @@ import { AppointmentService } from "../modules/appointments/appointment.service.
 import { createAvailabilityRouter, createSettingsRouter } from "../modules/availability/availability.routes.js";
 import { AvailabilityService } from "../modules/availability/availability.service.js";
 import { createChatRouter } from "../modules/chat/chat.routes.js";
+import { createDashboardRouter, createMeRouter } from "../modules/dashboard/dashboard.routes.js";
+import { DashboardService } from "../modules/dashboard/dashboard.service.js";
 import { ChatService } from "../modules/chat/chat.service.js";
 import { diagnosticsRouter } from "../modules/diagnostics/diagnostics.routes.js";
 import { createDoctorRouter } from "../modules/doctors/doctor.routes.js";
@@ -46,6 +48,15 @@ export function createApiRouter(
     patients: deps.patientRepository,
     timeZone: appConfig.clinic.timeZone,
   });
+  const dashboardService = new DashboardService({
+    doctors: deps.doctorRepository,
+    patients: deps.patientRepository,
+    availability: deps.availabilityRepository,
+    appointments: deps.appointmentRepository,
+    timeZone: appConfig.clinic.timeZone,
+  });
+  apiRouter.use("/me", createMeRouter(dashboardService, authenticate));
+  apiRouter.use("/dashboard", createDashboardRouter(dashboardService, authenticate));
   apiRouter.use("/settings", createSettingsRouter(availabilityService, authenticate));
   // Doctor sub-routes first: they match only /doctors/:id/availability..., /time-off... and /slots.
   apiRouter.use("/doctors", createAvailabilityRouter(availabilityService, authenticate));

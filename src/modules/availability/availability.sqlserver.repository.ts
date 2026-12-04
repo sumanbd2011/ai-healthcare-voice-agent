@@ -88,6 +88,24 @@ export class SqlServerAvailabilityRepository implements AvailabilityRepository {
     });
   }
 
+  async listSchedules(): Promise<DoctorScheduleEntity[]> {
+    // Two queries for all doctors (not one per doctor); grouped in memory.
+    const [rows, hours] = await runQuery(() =>
+      Promise.all([
+        this.db.selectFrom("DoctorSchedules").selectAll().execute(),
+        this.db.selectFrom("DoctorWeeklyHours").selectAll().execute(),
+      ]),
+    );
+    const hoursByDoctor = new Map<string, Selectable<DoctorWeeklyHoursTable>[]>();
+    for (const hour of hours) {
+      const key = hour.DoctorId.toLowerCase();
+      hoursByDoctor.set(key, [...(hoursByDoctor.get(key) ?? []), hour]);
+    }
+    return rows
+      .map((row) => toSchedule(row, hoursByDoctor.get(row.DoctorId.toLowerCase()) ?? []))
+      .sort((a, b) => a.doctorId.localeCompare(b.doctorId));
+  }
+
   async saveSchedule(doctorId: string, input: NewSchedule, expectedVersions?: readonly string[]): Promise<DoctorScheduleEntity | undefined> {
     if (!isGuid(doctorId)) return undefined;
     return runQuery(() =>

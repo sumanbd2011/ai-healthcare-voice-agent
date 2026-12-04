@@ -141,6 +141,7 @@ describe("API docs (development)", () => {
       "/chat/rooms/{id}",
       "/chat/rooms/{id}/members",
       "/chat/rooms/{id}/messages",
+      "/dashboard/summary",
       "/doctors",
       "/doctors/{id}",
       "/doctors/{id}/availability",
@@ -148,6 +149,11 @@ describe("API docs (development)", () => {
       "/doctors/{id}/slots",
       "/doctors/{id}/time-off",
       "/doctors/{id}/time-off/{timeOffId}",
+      "/health",
+      "/health/live",
+      "/health/ready",
+      "/info",
+      "/me",
       "/patients",
       "/patients/lookup",
       "/patients/me",
@@ -184,6 +190,13 @@ describe("API docs (development)", () => {
       "RescheduleAppointmentRequest",
       "AppointmentResponse",
       "SlotsResponse",
+      "MeResponse",
+      "DashboardSummaryResponse",
+      "WorkingDoctor",
+      "HealthStatus",
+      "AppInfo",
+      "LivenessStatus",
+      "ReadinessStatus",
     ]) {
       assert.ok(schemas[name], name);
     }

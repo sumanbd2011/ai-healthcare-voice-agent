@@ -47,6 +47,8 @@ export type NewTimeOff = Omit<TimeOffEntity, "id">;
  */
 export interface AvailabilityRepository {
   findSchedule(doctorId: string): Promise<DoctorScheduleEntity | undefined>;
+  /** Every saved schedule (of existing doctors), by doctor id. For "who works today?". */
+  listSchedules(): Promise<DoctorScheduleEntity[]>;
   saveSchedule(doctorId: string, schedule: NewSchedule, expectedVersions?: readonly string[]): Promise<DoctorScheduleEntity | undefined>;
   /** Time-off overlapping [from, to) (UTC ISO), by start then id. */
   listTimeOff(doctorId: string, from: string, to: string): Promise<TimeOffEntity[]>;
@@ -85,6 +87,14 @@ export class InMemoryAvailabilityRepository implements AvailabilityRepository {
     if (!(await this.doctorExists(doctorId))) return undefined;
     const schedule = this.schedules.get(doctorId.toLowerCase());
     return schedule === undefined ? undefined : structuredClone(schedule);
+  }
+
+  async listSchedules(): Promise<DoctorScheduleEntity[]> {
+    const schedules: DoctorScheduleEntity[] = [];
+    for (const schedule of [...this.schedules.values()].sort((a, b) => a.doctorId.localeCompare(b.doctorId))) {
+      if (await this.doctorExists(schedule.doctorId)) schedules.push(structuredClone(schedule));
+    }
+    return schedules;
   }
 
   async saveSchedule(doctorId: string, input: NewSchedule, expectedVersions?: readonly string[]) {

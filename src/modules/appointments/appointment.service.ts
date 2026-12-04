@@ -27,6 +27,7 @@ import {
 } from "../availability/clinic-time.js";
 import type { DoctorRepository } from "../doctors/doctor.repository.js";
 import type { PatientRepository } from "../patients/patient.repository.js";
+import { toAppointmentResponse } from "./appointment.mapper.js";
 import type { AppointmentEntity, AppointmentRepository } from "./appointment.repository.js";
 import {
   DEFAULT_SLOT_DAYS,
@@ -348,21 +349,6 @@ export class AppointmentService {
   }
 
   private toResponse(item: AppointmentEntity): AppointmentResponseDto {
-    return {
-      id: item.id,
-      doctorId: item.doctorId,
-      patientId: item.patientId,
-      startsAt: item.startsAt,
-      endsAt: item.endsAt,
-      localStartsAt: toLocalString(instant(item.startsAt), this.timeZone),
-      localEndsAt: toLocalString(instant(item.endsAt), this.timeZone),
-      status: item.status,
-      reason: item.reason,
-      createdBy: item.createdBy,
-      createdAt: item.createdAt,
-      updatedAt: item.updatedAt,
-      cancelledAt: item.cancelledAt,
-      cancelledBy: item.cancelledBy,
-    };
+    return toAppointmentResponse(item, this.timeZone);
   }
 }

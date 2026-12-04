@@ -141,7 +141,7 @@ How each step is executed (workflow, stop conditions, phase close): see `CLAUDE.
     - Reschedule and cancel races are tested.
   - **Doc:** `docs/phase-02/step-2.6.md`. **Prereq:** 2.4, 2.5, decision D6.
 
-- [ ] **2.7 Dashboard APIs + complete OpenAPI**
+- [x] **2.7 Dashboard APIs + complete OpenAPI**
   - **Goal:** everything the dashboard needs, described by an exported OpenAPI file.
   - **Deliverables:**
     - `GET /dashboard/summary`: today in the clinic timezone (counts by status, the next appointments, doctors working today).

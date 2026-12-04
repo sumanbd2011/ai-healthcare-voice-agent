@@ -113,6 +113,22 @@ export function describeAvailabilityRepositoryContract(name: string, options: Av
         await assert.rejects(availability.saveSchedule(doctorId, schedule, ["not-a-version"]), VersionMismatchError);
       });
 
+      it("listSchedules returns every saved schedule with its hours, ordered by doctor id", async () => {
+        const { doctors, availability, doctorId } = await withDoctor();
+        const other = (await doctors.create(newDoctor())).id;
+        const withoutSchedule = (await doctors.create(newDoctor())).id;
+        assert.deepEqual(await availability.listSchedules(), []);
+        const first = await availability.saveSchedule(doctorId, {
+          slotMinutes: 15,
+          weeklyHours: [{ day: "monday", start: "09:00", end: "12:00" }],
+          updatedAt: SAVED_AT,
+        });
+        const second = await availability.saveSchedule(other, { slotMinutes: 30, weeklyHours: [], updatedAt: SAVED_AT });
+        const all = await availability.listSchedules();
+        assert.deepEqual(all, [first, second].sort((a, b) => a!.doctorId.localeCompare(b!.doctorId)));
+        assert.ok(!all.some((schedule) => schedule.doctorId === withoutSchedule));
+      });
+
       it("returns undefined when the doctor does not exist", async () => {
         const { availability } = await options.create();
         assert.equal(await availability.saveSchedule(UNKNOWN_ID, { slotMinutes: 15, weeklyHours: [], updatedAt: SAVED_AT }), undefined);

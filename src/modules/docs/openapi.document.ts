@@ -39,6 +39,13 @@ import {
   weeklyHoursSchema,
   workingIntervalResponseSchema,
 } from "../availability/availability.schemas.js";
+import {
+  dashboardQuerySchema,
+  dashboardSummaryResponseSchema,
+  MAX_NEXT_APPOINTMENTS,
+  meResponseSchema,
+  workingDoctorSchema,
+} from "../dashboard/dashboard.schemas.js";
 import { MAX_DOCTOR_PAGE_SIZE } from "../doctors/doctor.constants.js";
 import {
   createDoctorBodySchema,
@@ -61,6 +68,7 @@ import {
 } from "../patients/patient.schemas.js";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../webhooks/hmac-signature.verifier.js";
 import { internalWebhookEventSchema, webhookRequest, webhookResultSchema } from "../webhooks/webhook.schemas.js";
+import { appInfoSchema, healthStatusSchema, livenessStatusSchema, readinessStatusSchema } from "./system.schemas.js";
 
 type JsonSchema = Record<string, unknown>;
 
@@ -99,6 +107,13 @@ const componentSchemas = [
   appointmentResponseSchema,
   slotResponseSchema,
   slotsResponseSchema,
+  meResponseSchema,
+  workingDoctorSchema,
+  dashboardSummaryResponseSchema,
+  healthStatusSchema,
+  appInfoSchema,
+  livenessStatusSchema,
+  readinessStatusSchema,
 ] as const;
 
 // "input" = what clients SEND (fields with defaults become optional).
@@ -282,6 +297,8 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
     },
     servers: [{ url: API_PREFIX }],
     tags: [
+      { name: "System", description: "Health probes and build information. No authentication." },
+      { name: "Account", description: "The signed-in user and the dashboard views" },
       { name: "Doctors", description: "Doctor directory. Writes support optimistic concurrency (ETag / If-Match)." },
       {
         name: "Patients",
@@ -306,6 +323,74 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
       { name: "Realtime", description: "WebSocket authentication for browsers" },
     ],
     paths: {
+      "/health": {
+        get: {
+          tags: ["System"],
+          summary: "Simple health check (kept for existing clients)",
+          description: "Does not check dependencies: use /health/ready for that. Not rate limited.",
+          responses: { 200: { description: "Healthy", content: json(successEnvelope(ref(healthStatusSchema))) } },
+        },
+      },
+      "/health/live": {
+        get: {
+          tags: ["System"],
+          summary: "Liveness probe",
+          description: "Never touches a dependency: a failure means RESTART the process. Not rate limited.",
+          responses: { 200: { description: "The process is alive", content: json(successEnvelope(ref(livenessStatusSchema))) } },
+        },
+      },
+      "/health/ready": {
+        get: {
+          tags: ["System"],
+          summary: "Readiness probe",
+          description:
+            "Runs every dependency check (2 s timeout each). 503 = stop sending traffic here for now; " +
+            "`error.details.checks` has the per-dependency status (reason codes only outside production). Not rate limited.",
+          responses: {
+            200: { description: "Every dependency is up", content: json(successEnvelope(ref(readinessStatusSchema))) },
+            503: errorRef("ServiceUnavailable"),
+          },
+        },
+      },
+      "/info": {
+        get: {
+          tags: ["System"],
+          summary: "Application and runtime information",
+          responses: { 200: { description: "Application information", content: json(successEnvelope(ref(appInfoSchema))) } },
+        },
+      },
+      "/me": {
+        get: {
+          tags: ["Account"],
+          summary: "The signed-in user",
+          description:
+            "Any signed-in role. Returns the roles, the clinic time zone (show every date in it, with its label), " +
+            "and the linked patient or doctor record so a client knows which screens to offer. Cache-Control: no-store.",
+          security: doctorSecurity,
+          responses: {
+            200: { description: "The current user", content: json(successEnvelope(ref(meResponseSchema))) },
+            401: errorRef("Unauthorized"),
+          },
+        },
+      },
+      "/dashboard/summary": {
+        get: {
+          tags: ["Account"],
+          summary: "One clinic day at a glance",
+          description:
+            "Staff and admin: the whole clinic. Doctors: only their own appointments and hours. Patients → 403. " +
+            "The day is the LOCAL date in the clinic's zone (midnight to midnight, 23 or 25 h on DST days). " +
+            `Counts, up to ${MAX_NEXT_APPOINTMENTS} upcoming bookings, and the doctors working that day. Cache-Control: no-store.`,
+          security: doctorSecurity,
+          parameters: parametersFrom(dashboardQuerySchema, "query"),
+          responses: {
+            200: { description: "The summary", content: json(successEnvelope(ref(dashboardSummaryResponseSchema))) },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
       "/doctors": {
         get: {
           tags: ["Doctors"],
@@ -945,6 +1030,10 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         UnsupportedMediaType: { description: "Content-Type must be application/json", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
         ValidationError: { description: "Request failed validation", content: json({ $ref: "#/components/schemas/ValidationErrorResponse" }) },
         TooManyRequests: { description: "Rate limit exceeded (see Retry-After)", content: json({ $ref: "#/components/schemas/ErrorResponse" }) },
+        ServiceUnavailable: {
+          description: "SERVICE_UNAVAILABLE: a dependency is down; error.details.checks lists each one",
+          content: json({ $ref: "#/components/schemas/ErrorResponse" }),
+        },
         SlotUnavailable: {
           description: "SLOT_UNAVAILABLE: the slot was taken, is in time-off, or overlaps another booking. Pick another slot.",
           content: json({ $ref: "#/components/schemas/ErrorResponse" }),
