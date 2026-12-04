@@ -204,7 +204,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
     - the user is kept in memory and sessionStorage (no PHI); nothing goes in localStorage.
   - **Also:** an idle-timeout warning, a TanStack Query client, an error boundary, a 404 page, and a clinic-timezone formatter.
   - **Acceptance:** E2E sign-in and sign-out, keyboard navigation, and no layout shift between skeleton and content.
-- [ ] **3.4 Overview page:**
+- [x] **3.4 Overview page** (done: `dashboard/docs/phase-03/step-3.4.md`):
   - today's appointments and key stats;
   - the upcoming list;
   - an empty "Live calls" placeholder.
