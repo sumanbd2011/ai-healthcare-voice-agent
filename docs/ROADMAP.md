@@ -193,7 +193,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
     - **MaskedField** (reveals PHI one field at a time).
   - **Also:** `docs/design-system.md` and a dev-only `/design` gallery.
   - **Acceptance:** component tests, axe with zero serious issues, and screenshots at 1440/1024/390.
-- [ ] **3.3 App shell + auth + data layer**
+- [x] **3.3 App shell + auth + data layer** (done: `dashboard/docs/phase-03/step-3.3.md`)
   - **Layout:**
     - a fixed 240 px sidebar that collapses to a 72 px rail, and becomes a drawer on mobile;
     - a 64 px header;
