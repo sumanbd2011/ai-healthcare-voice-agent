@@ -208,7 +208,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - today's appointments and key stats;
   - the upcoming list;
   - an empty "Live calls" placeholder.
-- [ ] **3.5 Doctors pages:**
+- [x] **3.5 Doctors pages** (done: `dashboard/docs/phase-03/step-3.5.md`):
   - a list (search, filter, sort, paging), a detail page, and create/edit;
   - a 409 shows an inline field error;
   - a 412 shows a "changed by someone else, reload" dialog (R1).
