@@ -196,5 +196,19 @@ export function describePatientRepositoryContract(name: string, { create, close,
       await patients.delete(patient.id);
       assert.equal((await accessLog.findPageForPatient(patient.id, { page: 1, pageSize: 10 })).totalRecords, 2, "the audit trail outlives the record");
     });
+
+    it("access log: pages are stable when entries share accessedAt (no duplicates, nothing skipped)", async () => {
+      const { patients, accessLog } = await create();
+      const patient = await patients.create(newPatient());
+      const accessedAt = "2026-12-03T10:00:00.000Z";
+      const ids: number[] = [];
+      for (let index = 0; index < 5; index += 1) {
+        const entry = await accessLog.record({ patientId: patient.id, action: "reveal", requestId: null, field: "phone", actorId: "staff-1", actorRoles: ["staff"], accessedAt });
+        ids.push(entry.id);
+      }
+      const seen: number[] = [];
+      for (const page of [1, 2, 3]) seen.push(...(await accessLog.findPageForPatient(patient.id, { page, pageSize: 2 })).items.map((entry) => entry.id));
+      assert.deepEqual(seen, [...ids].sort((a, b) => b - a), "ties fall back to id DESC: every entry exactly once, newest first");
+    });
   });
 }
