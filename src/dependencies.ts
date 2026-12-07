@@ -31,6 +31,7 @@ import { SqlServerPatientRepository, SqlServerPhiAccessLogRepository } from "./m
 import { ConnectionManager } from "./modules/realtime/connection-manager.js";
 import { SqlServerRealtimeTicketStore } from "./modules/realtime/realtime-ticket.sqlserver.store.js";
 import { InMemoryRealtimeTicketStore, type RealtimeTicketStore } from "./modules/realtime/realtime-ticket.store.js";
+import { createCallEventBroadcaster } from "./modules/telephony/call-events.js";
 import { InMemoryCallRepository, type CallRepository } from "./modules/telephony/call.repository.js";
 import type { CallChangeListener } from "./modules/telephony/call.service.js";
 import { SqlServerCallRepository } from "./modules/telephony/call.sqlserver.repository.js";
@@ -60,7 +61,7 @@ export interface AppDependencies {
   readonly rateLimitStore: RateLimitStore;
   /** Phone calls (Twilio CallSid; From/To are PHI). */
   readonly callRepository: CallRepository;
-  /** Told about every change of a call (step 4.3: the staff-only `calls.live` channel). */
+  /** Told about every change of a call. Default: broadcast on the staff-only `calls.live` channel. */
   readonly callEvents: CallChangeListener;
   /** Webhook event claims (SQL Server: dbo.IdempotencyKeys, shared by all instances). */
   readonly idempotencyStore: IdempotencyStore;
@@ -94,6 +95,7 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
 
   const doctorRepository =
     overrides.doctorRepository ?? (database === null ? new InMemoryDoctorRepository() : new SqlServerDoctorRepository(database));
+  const connectionManager = overrides.connectionManager ?? new ConnectionManager();
   const patientRepository =
     overrides.patientRepository ?? (database === null ? new InMemoryPatientRepository() : new SqlServerPatientRepository(database));
 
@@ -118,7 +120,7 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
       (database === null ? new InMemoryIdempotencyStore() : new SqlServerIdempotencyStore(database)),
     webhookProviders: overrides.webhookProviders ?? createWebhookProviders(appConfig),
     webhookHandlers: overrides.webhookHandlers ?? createDefaultWebhookHandlers(),
-    connectionManager: overrides.connectionManager ?? new ConnectionManager(),
+    connectionManager,
     chatRoomRepository:
       overrides.chatRoomRepository ??
       (database === null ? new InMemoryChatRoomRepository() : new SqlServerChatRoomRepository(database)),
@@ -131,6 +133,6 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
     presenceTracker: overrides.presenceTracker ?? new PresenceTracker(),
     callRepository:
       overrides.callRepository ?? (database === null ? new InMemoryCallRepository(patientRepository) : new SqlServerCallRepository(database)),
-    callEvents: overrides.callEvents ?? (() => undefined),
+    callEvents: overrides.callEvents ?? createCallEventBroadcaster(connectionManager),
   };
 }

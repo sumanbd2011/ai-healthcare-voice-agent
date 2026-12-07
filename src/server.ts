@@ -1,15 +1,15 @@
 import { createApp } from "./app.js";
 import { config, getLoggableConfig, getLoggableDatabaseConfig } from "./config/index.js";
-import { API_PREFIX, DEV_CHAT_PATH, DOCS_PATH, REALTIME_PATH, SHUTDOWN_TIMEOUT_MS } from "./constants/app.js";
+import { API_PREFIX, DEV_CHAT_PATH, DOCS_PATH, REALTIME_PATH, SHUTDOWN_TIMEOUT_MS, TWILIO_MEDIA_PATH } from "./constants/app.js";
 import { createDependencies } from "./dependencies.js";
 import { pingDatabase } from "./infrastructure/database/database.js";
 import { describeDatabaseError } from "./infrastructure/database/database-errors.js";
 import { waitForDatabase } from "./infrastructure/database/database-startup.js";
 import { seedDoctors } from "./modules/doctors/doctor.seed.js";
-import { createRealtimeServer } from "./modules/realtime/realtime.server.js";
 import { createAppMessageRouter } from "./realtime-router.js";
 import { MaintenanceService } from "./services/maintenance.service.js";
 import { logger } from "./utils/logger.js";
+import { createWebSocketEndpoints } from "./websocket-endpoints.js";
 
 const { host, port } = config.server;
 const deps = createDependencies(config);
@@ -57,6 +57,9 @@ const server = app.listen(port, host, (error?: Error) => {
   logger.info(`API URL     : http://localhost:${port}${API_PREFIX}`);
   logger.info(`Health URL  : http://localhost:${port}${API_PREFIX}/health (probes: /health/live, /health/ready)`);
   logger.info(`WebSocket   : ws://localhost:${port}${REALTIME_PATH}`);
+  if (config.telephony.twilio !== null) {
+    logger.info(`Twilio      : POST ${API_PREFIX}/telephony/twilio/voice, Media Streams ${TWILIO_MEDIA_PATH} (public: ${config.telephony.publicBaseUrl})`);
+  }
   if (!config.isProduction) {
     logger.info(`API docs    : http://localhost:${port}${DOCS_PATH}`);
     logger.info(`Dev chat    : http://localhost:${port}${DEV_CHAT_PATH}/`);
@@ -74,9 +77,10 @@ const maintenance = new MaintenanceService([
 ]);
 maintenance.start();
 
-// WebSockets share the HTTP server's port: they arrive as HTTP "upgrade" requests.
-const realtime = createRealtimeServer(config, deps, { router: createAppMessageRouter(config, deps) });
-realtime.attach(server);
+// WebSockets share the HTTP server's port: they arrive as HTTP "upgrade" requests, routed by path
+// to the realtime server (/ws/v1/realtime) or Twilio Media Streams (/ws/v1/twilio/media).
+const websockets = createWebSocketEndpoints(config, deps, { router: createAppMessageRouter(config, deps) });
+websockets.attach(server);
 
 let isShuttingDown = false;
 
@@ -95,9 +99,9 @@ function shutdown(signal: string, exitCode = 0): void {
   forceExitTimer.unref();
 
   // WebSockets first (close code 1001), so clients learn the server is going away
-  // instead of seeing a dropped connection. Then stop the HTTP server. The database
-  // pool goes last: in-flight requests (and a cleanup batch) may still need it.
-  void realtime
+  // instead of seeing a dropped connection; Media Streams record their call's end. Then stop
+  // the HTTP server. The database pool goes last: in-flight requests (and a cleanup batch) may still need it.
+  void websockets
     .close()
     .catch((error: unknown) => logger.error("Error while closing WebSocket server", { error }))
     .finally(() => {

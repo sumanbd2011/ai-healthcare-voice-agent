@@ -24,6 +24,17 @@ const E164 = /^\+[1-9]\d{7,14}$/;
 /** Called after every change of a call (the live-calls channel, step 4.3). Must not throw. */
 export type CallChangeListener = (call: CallEntity) => void;
 
+/** What a Media Stream's `start` message claims (customParameters carry callId + streamToken). */
+export interface StreamAttachment {
+  callSid: string;
+  callId: string;
+  streamToken: string;
+  streamSid: string;
+}
+
+/** What the Media Streams server needs from the call module. */
+export type MediaStreamCallbacks = Pick<CallService, "attachStream" | "detachStream">;
+
 export interface CallServiceOptions {
   calls: CallRepository;
   patients: PatientRepository;
@@ -116,12 +127,13 @@ export class CallService implements TwilioWebhookHandlers {
 
   /**
    * The Media Stream's `start` message: the one-time token from the TwiML must match (and is
-   * consumed). Marks the call in progress. `undefined` = refuse the stream.
+   * consumed, even when the rest does not match: a tampered start burns it) and `callId` must be
+   * this call's. Marks the call in progress. `undefined` = refuse the stream.
    */
-  async attachStream(callSid: string, streamToken: string, streamSid: string): Promise<CallEntity | undefined> {
+  async attachStream({ callSid, callId, streamToken, streamSid }: StreamAttachment): Promise<CallEntity | undefined> {
     const at = this.now().toISOString();
     const call = await this.calls.consumeStreamToken(callSid, hashStreamToken(streamToken), at);
-    if (call === undefined) return undefined;
+    if (call === undefined || call.id !== callId.toLowerCase()) return undefined;
     await this.calls.recordStreamStart(callSid, streamSid, at);
     const result = await this.calls.applyStatus(callSid, { status: "in-progress", at });
     const current = result?.call ?? (await this.calls.findByCallSid(callSid));

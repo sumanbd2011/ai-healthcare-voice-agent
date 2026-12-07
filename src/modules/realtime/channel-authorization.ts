@@ -1,5 +1,5 @@
 import type { AppConfig } from "../../interfaces/app-config.interface.js";
-import type { AuthenticatedUser } from "../../interfaces/auth.interface.js";
+import type { AuthenticatedUser, Role } from "../../interfaces/auth.interface.js";
 
 /**
  * Decides whether `user` may subscribe to `channel` with the generic `subscribe` message.
@@ -11,17 +11,24 @@ export type ChannelAuthorizer = (user: AuthenticatedUser, channel: string) => bo
  * Prefixes owned by feature modules. Their channels are joined only through the
  * feature's own message (e.g. `chat.join`, which checks room membership), never `subscribe`.
  */
-export const RESERVED_CHANNEL_PREFIXES = ["chat.", "presence."] as const;
+export const RESERVED_CHANNEL_PREFIXES = ["chat.", "presence.", "calls."] as const;
+
+/** Live phone calls (masked numbers): staff and admins only, in every environment. */
+export const CALLS_LIVE_CHANNEL = "calls.live";
+
+const CALLS_LIVE_ROLES: readonly Role[] = ["staff", "admin"];
 
 /** Secure default: nothing may be subscribed to. */
 export const denyAllChannels: ChannelAuthorizer = () => false;
 
 /**
- * Free-form demo channels ("calls", "alerts", ...) are a development convenience only:
- * allowed outside production, and never for reserved prefixes. Production denies them
- * all until a real per-channel rule exists.
+ * Real channels have their own rule (`calls.live`: staff/admin). Free-form demo channels
+ * ("calls", "alerts", ...) are a development convenience only: allowed outside production, and
+ * never for reserved prefixes. Production denies everything else.
  */
 export function createChannelAuthorizer(appConfig: AppConfig): ChannelAuthorizer {
-  return (_user, channel) =>
-    !appConfig.isProduction && !RESERVED_CHANNEL_PREFIXES.some((prefix) => channel.startsWith(prefix));
+  return (user, channel) => {
+    if (channel === CALLS_LIVE_CHANNEL) return user.roles.some((role) => CALLS_LIVE_ROLES.includes(role));
+    return !appConfig.isProduction && !RESERVED_CHANNEL_PREFIXES.some((prefix) => channel.startsWith(prefix));
+  };
 }

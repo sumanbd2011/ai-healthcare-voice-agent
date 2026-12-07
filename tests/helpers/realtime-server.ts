@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import type { AppDependencies } from "../../src/dependencies.js";
 import type { AppMessageRouterOptions } from "../../src/realtime-router.js";
+import type { WebSocketEndpointOptions } from "../../src/websocket-endpoints.js";
 import { FETCH_BLOCKED_PORTS, request } from "./http.js";
 import { TestWsClient, type ConnectOptions } from "./ws-client.js";
 
@@ -11,6 +12,8 @@ export interface RealtimeTestServerOptions {
   overrides?: Partial<AppDependencies>;
   /** Passed to createAppMessageRouter (e.g. an injected clock). */
   routerOptions?: AppMessageRouterOptions;
+  /** Media Streams test hooks (timeouts, an audio handler). */
+  media?: WebSocketEndpointOptions["media"];
 }
 
 /** Mock-auth headers for a user (development only). */
@@ -18,20 +21,21 @@ export const asUser = (id: string, roles = "patient") => ({ "X-Dev-User-Id": id,
 
 /**
  * A real HTTP + WebSocket server on a random port with the full app message router
- * (core + chat). src modules are imported lazily, so each test file can set LOG_LEVEL first.
+ * (core + chat) and Twilio Media Streams, wired like src/server.ts.
+ * src modules are imported lazily, so each test file can set LOG_LEVEL first.
  */
-export async function startRealtimeTestServer({ env = {}, overrides = {}, routerOptions = {} }: RealtimeTestServerOptions = {}) {
+export async function startRealtimeTestServer({ env = {}, overrides = {}, routerOptions = {}, media = {} }: RealtimeTestServerOptions = {}) {
   const { createApp } = await import("../../src/app.js");
   const { loadConfig } = await import("../../src/config/index.js");
   const { createDependencies } = await import("../../src/dependencies.js");
-  const { createRealtimeServer } = await import("../../src/modules/realtime/realtime.server.js");
   const { createAppMessageRouter } = await import("../../src/realtime-router.js");
+  const { createWebSocketEndpoints } = await import("../../src/websocket-endpoints.js");
 
   const config = loadConfig({ NODE_ENV: "development", LOG_LEVEL: "error", RATE_LIMIT_MAX_REQUESTS: "100000", ...env });
   const deps = createDependencies(config, overrides);
   const http = createServer(createApp(config, deps));
-  const realtime = createRealtimeServer(config, deps, { router: createAppMessageRouter(config, deps, routerOptions) });
-  realtime.attach(http);
+  const websockets = createWebSocketEndpoints(config, deps, { router: createAppMessageRouter(config, deps, routerOptions), media });
+  websockets.attach(http);
   // A random port fetch() refuses ("bad port") is replaced: listen again until it is a usable one.
   do {
     if (http.listening) await new Promise<void>((resolve) => http.close(() => resolve()));
@@ -40,6 +44,7 @@ export async function startRealtimeTestServer({ env = {}, overrides = {}, router
   const { port } = http.address() as AddressInfo;
   const origin = `http://127.0.0.1:${port}`;
   const wsUrl = `ws://127.0.0.1:${port}/ws/v1/realtime`;
+  const mediaUrl = `ws://127.0.0.1:${port}/ws/v1/twilio/media`;
   const clients: TestWsClient[] = [];
 
   const server = {
@@ -47,6 +52,8 @@ export async function startRealtimeTestServer({ env = {}, overrides = {}, router
     deps,
     origin,
     wsUrl,
+    mediaUrl,
+    websockets,
     api: `${origin}/api/v1`,
 
     async connect(options: ConnectOptions, url = wsUrl): Promise<TestWsClient> {
@@ -87,7 +94,7 @@ export async function startRealtimeTestServer({ env = {}, overrides = {}, router
 
     async close(): Promise<void> {
       await Promise.all(clients.map((client) => client.dispose()));
-      await realtime.close(500);
+      await websockets.close(500);
       http.closeAllConnections();
       await new Promise<void>((resolve) => http.close(() => resolve()));
     },

@@ -1,16 +1,26 @@
 /**
  * npm run simulate:call [-- --target http://localhost:3000] [--from +15555550123] [--to +15555550100]
+ *                          [--audio path\to\file.wav] [--fast] [--dtmf 1]
  *
- * Plays Twilio against a RUNNING voice-service: a signed incoming-call webhook (form-urlencoded,
- * X-Twilio-Signature over PUBLIC_BASE_URL + path), then the status callbacks. It uses the same
- * TWILIO_* / PUBLIC_BASE_URL settings as the server (.env; development placeholders if unset),
- * so the signatures match. Fictional numbers only; it never contacts Twilio.
+ * Plays Twilio against a RUNNING voice-service, the whole call:
+ *  1. the signed incoming-call webhook (form-urlencoded, X-Twilio-Signature over PUBLIC_BASE_URL + path);
+ *  2. the Media Stream the TwiML asks for: a signed WebSocket handshake, then connected → start
+ *     (with the TwiML's parameters) → μ-law 8 kHz audio in 20 ms frames (real time unless --fast) → stop;
+ *  3. the final status callback (completed + CallDuration).
+ * It uses the same TWILIO_* / PUBLIC_BASE_URL settings as the server (.env; development placeholders
+ * if unset), so the signatures match. Fictional numbers and synthetic audio; it never contacts Twilio.
  */
+import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "../../../config/index.js";
 import { TWILIO_WEBHOOK_PATH } from "../../../constants/app.js";
 import { maskPhone } from "../../../utils/mask-phone.js";
+import { mulawSeconds } from "../audio/mulaw.js";
+import { readTelephoneWav } from "../audio/wav.js";
+import { CALLER_AUDIO_FIXTURE } from "./synthetic-audio.js";
+import { TwilioMediaSimulator } from "./twilio-media-simulator.js";
+import { readConnectStream } from "./twiml-reader.js";
 import { fakeSid, TwilioWebhookSimulator } from "./twilio-webhook-simulator.js";
 
 const config = loadConfig();
@@ -18,29 +28,58 @@ if (config.isProduction || config.telephony.twilio === null) {
   console.error("simulate:call is a development tool: it needs NODE_ENV other than production and Twilio settings (or the development placeholders).");
   process.exit(1);
 }
+const { accountSid, authToken } = config.telephony.twilio;
 
 const { values } = parseArgs({
   options: {
     target: { type: "string", default: `http://localhost:${config.server.port}` },
     from: { type: "string", default: "+15555550123" },
     to: { type: "string", default: "+15555550100" },
+    audio: { type: "string" },
+    fast: { type: "boolean", default: false },
+    dtmf: { type: "string" },
   },
 });
 
-const twilio = new TwilioWebhookSimulator({
-  targetBaseUrl: values.target,
-  publicBaseUrl: config.telephony.publicBaseUrl,
-  accountSid: config.telephony.twilio.accountSid,
-  authToken: config.telephony.twilio.authToken,
-});
+const audio = readTelephoneWav(await readFile(values.audio ?? CALLER_AUDIO_FIXTURE));
+const twilio = new TwilioWebhookSimulator({ targetBaseUrl: values.target, publicBaseUrl: config.telephony.publicBaseUrl, accountSid, authToken });
 const call = { callSid: fakeSid("CA"), from: values.from, to: values.to };
 
 console.log(`Simulated call ${call.callSid} from ${maskPhone(call.from)} → ${values.target} (signed for ${config.telephony.publicBaseUrl})`);
 const answer = await twilio.incomingCall(call, `${TWILIO_WEBHOOK_PATH}/voice`);
-console.log(`POST /voice → ${answer.status}\n${answer.body}`);
-if (answer.status !== 200) process.exit(1);
-
-for (const status of ["in-progress", "completed"] as const) {
-  const result = await twilio.statusChanged(call, `${TWILIO_WEBHOOK_PATH}/status`, status, status === "completed" ? 3 : undefined);
-  console.log(`POST /status (${status}) → ${result.status}`);
+console.log(`POST /voice → ${answer.status}`);
+if (answer.status !== 200) {
+  console.log(answer.body);
+  process.exit(1);
 }
+const stream = readConnectStream(answer.body);
+if (stream === null) {
+  console.log("The TwiML has no <Connect><Stream>: nothing to stream.");
+  process.exit(0);
+}
+
+// Twilio connects to the public stream URL; we connect to the target with the same path.
+const streamPath = new URL(stream.url);
+const targetUrl = `${values.target.replace(/^http/, "ws")}${streamPath.pathname}${streamPath.search}`;
+console.log(`Media Stream → ${targetUrl} (signed for ${stream.url}), ${mulawSeconds(audio.length)} s of audio${values.fast ? " (fast)" : ""}`);
+const startedAt = Date.now();
+const media = await TwilioMediaSimulator.connect({
+  targetUrl,
+  streamUrl: stream.url,
+  accountSid,
+  authToken,
+  callSid: call.callSid,
+  customParameters: stream.parameters,
+  realtime: !values.fast,
+});
+media.sendConnected();
+media.sendStart();
+const framesSent = await media.playAudio(audio);
+if (values.dtmf !== undefined) for (const digit of values.dtmf) media.sendDtmf(digit);
+media.sendStop();
+const closed = await media.closed;
+console.log(`Stream ${media.streamSid}: ${framesSent} frames sent; server closed with ${closed.code}${closed.reason === "" ? "" : ` (${closed.reason})`}`);
+
+const durationSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+const final = await twilio.statusChanged(call, `${TWILIO_WEBHOOK_PATH}/status`, "completed", durationSeconds);
+console.log(`POST /status (completed, ${durationSeconds} s) → ${final.status}`);

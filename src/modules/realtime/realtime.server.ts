@@ -61,7 +61,7 @@ function errorMessage(error: AppError, id?: string): ServerMessage {
  * Rejects an upgrade with a normal HTTP response (status + JSON error body, same shape
  * as the REST API), then closes the TCP socket. The WebSocket is never created.
  */
-function rejectUpgrade(socket: Duplex, error: AppError, requestId: string): void {
+export function rejectUpgrade(socket: Duplex, error: AppError, requestId: string): void {
   logger.warn("WebSocket upgrade rejected", { statusCode: error.statusCode, code: error.code, reason: error.message });
   if (!socket.writable) {
     socket.destroy();
@@ -356,7 +356,7 @@ export function createRealtimeServer(
   };
 }
 
-function serviceUnavailable(message: string): AppError {
+export function serviceUnavailable(message: string): AppError {
   return new AppError({
     message,
     statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,

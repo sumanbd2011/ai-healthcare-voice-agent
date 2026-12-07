@@ -264,7 +264,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - A `Calls` table: CallSid unique; From/To treated as PHI; status; timestamps; optional `patientId`.
   - Caller lookup by phone.
   - A status-callback webhook and the call state machine.
-- [ ] **4.3 Media Streams WebSocket `/ws/v1/twilio/media`**
+- [x] **4.3 Media Streams WebSocket `/ws/v1/twilio/media`** (done: `docs/phase-04/step-4.3.md`)
   - The signature is checked at the upgrade.
   - An `event` adapter for connected/start/media/mark/stop messages, carrying μ-law 8 kHz frames, with backpressure.
   - A simulated Twilio media client.
