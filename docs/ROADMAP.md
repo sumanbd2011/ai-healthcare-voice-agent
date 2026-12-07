@@ -212,7 +212,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - a list (search, filter, sort, paging), a detail page, and create/edit;
   - a 409 shows an inline field error;
   - a 412 shows a "changed by someone else, reload" dialog (R1).
-- [ ] **3.6 Patients pages:**
+- [x] **3.6 Patients pages** (done: `dashboard/docs/phase-03/step-3.6.md`):
   - a list and a detail page, with PHI masked;
   - per-field reveal through the audited endpoint;
   - create/edit (`If-Match` + 412 reload dialog, R1).
