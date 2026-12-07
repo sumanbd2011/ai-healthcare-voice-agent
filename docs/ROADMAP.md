@@ -216,7 +216,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - a list and a detail page, with PHI masked;
   - per-field reveal through the audited endpoint;
   - create/edit (`If-Match` + 412 reload dialog, R1).
-- [ ] **3.7 Availability editor:**
+- [x] **3.7 Availability editor** (done: `dashboard/docs/phase-03/step-3.7.md`):
   - a weekly grid and a time-off list;
   - shown in the clinic timezone, with the zone label visible;
   - the weekly-hours save sends `If-Match` and handles 412 (R1);
