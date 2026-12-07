@@ -221,7 +221,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - shown in the clinic timezone, with the zone label visible;
   - the weekly-hours save sends `If-Match` and handles 412 (R1);
   - adding time-off first shows the booked appointments inside that period as a warning (R2).
-- [ ] **3.8 Appointments:**
+- [x] **3.8 Appointments** (done: `dashboard/docs/phase-03/step-3.8.md`):
   - a day/week calendar built with CSS grid (no calendar library);
   - a list view;
   - a booking flow with a slot picker and an `Idempotency-Key` that is reused on a double-click or retry (R3);
