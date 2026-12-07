@@ -246,12 +246,11 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 
 **Simulator-first (your instruction at the Phase 4 start):** 4.1–4.4 are built and tested against a local Twilio webhook simulator and a Media Streams simulator, with no account. Every Twilio/ngrok [USER ACTION] (4.0 + 4.5) is collected ONCE in `docs/USER-ACTIONS.md` after 4.4 passes.
 
-- [ ] **4.0 [USER ACTION]** (collected with 4.5, after the simulated steps) You need:
-  - a Twilio account (trial is fine);
-  - a voice-capable phone number (US numbers are cheapest for testing);
-  - an ngrok account, its authtoken, and ngrok installed;
-  - a staff phone number for handoff.
-  - I will write the exact steps to `docs/USER-ACTIONS.md`.
+- [ ] **4.0 [USER ACTION]** (collected with 4.5, after the simulated steps; **exact steps: `docs/USER-ACTIONS.md`**) You need:
+  - a Twilio account, **upgraded**: Twilio's trial blocks `<Stream>` (and `<Dial><Number>`), so a trial cannot run our `<Connect><Stream>` answer;
+  - a voice-capable phone number (a US local number is the simplest);
+  - an ngrok account, its authtoken, ngrok installed, and the free fixed dev domain;
+  - a staff phone number for handoff (Phase 7).
 - [x] **4.1 Telephony interface + simulated provider; Twilio webhook security** (done: `docs/phase-04/step-4.1.md`)
   - **Deliverables:**
     - `PUBLIC_BASE_URL` and `TRUST_PROXY_HOPS` set up for ngrok.
@@ -269,10 +268,10 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - An `event` adapter for connected/start/media/mark/stop messages, carrying μ-law 8 kHz frames, with backpressure.
   - A simulated Twilio media client.
   - A `calls.live` channel for staff only.
-- [ ] **4.4 UI:**
+- [x] **4.4 UI:** (done: `dashboard/docs/phase-04/step-4.4.md`)
   - a Live Calls page: active calls, caller masked, duration, status;
   - Call History: filters and a detail shell.
-- [ ] **4.5 Live test via ngrok [USER ACTION: place a call]**, then the Phase 4 close: review, summary, tag, **STOP**.
+- [ ] **4.5 Live test via ngrok [USER ACTION: place a call]** (steps and the Bangladesh calling comparison: `docs/USER-ACTIONS.md`), then the Phase 4 close: review, summary, tag, **STOP**.
 
 ## Phase 5: Speech-to-Text
 
