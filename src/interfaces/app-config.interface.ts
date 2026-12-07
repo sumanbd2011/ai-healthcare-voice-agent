@@ -48,6 +48,26 @@ export interface RealtimeConfig {
   readonly ticketTtlMs: number;
 }
 
+export interface TwilioConfig {
+  /** "AC" + 32 hex. Webhooks for another account are refused (403). */
+  readonly accountSid: string;
+  /** Signs every webhook and Media Streams handshake (HMAC-SHA1). Never logged or returned. */
+  readonly authToken: string;
+}
+
+export interface TelephonyConfig {
+  /**
+   * The public origin Twilio calls (PUBLIC_BASE_URL), e.g. https://clinic-dev.ngrok-free.app.
+   * Twilio signs the URL IT called, so signatures are checked against this origin + the path,
+   * never against Host / X-Forwarded-* (which anyone can send).
+   */
+  readonly publicBaseUrl: string;
+  /** null = Twilio disabled: its webhooks answer 404 and media upgrades are refused. */
+  readonly twilio: TwilioConfig | null;
+  /** Simultaneous Media Streams per instance (one per live call). Further upgrades get 503. */
+  readonly maxMediaStreams: number;
+}
+
 /** Connection settings for SQL Server (only present when DATA_PROVIDER=sqlserver). */
 export interface SqlServerConfig {
   readonly host: string;
@@ -90,5 +110,6 @@ export interface AppConfig {
   readonly webhooks: WebhookConfig;
   readonly realtime: RealtimeConfig;
   readonly clinic: ClinicConfig;
+  readonly telephony: TelephonyConfig;
   readonly database: DatabaseConfig;
 }

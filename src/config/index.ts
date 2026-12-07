@@ -3,12 +3,14 @@ import dotenv from "dotenv";
 import {
   AUTH_MODES,
   DATA_PROVIDERS,
+  DEV_TWILIO_ACCOUNT_SID,
+  DEV_TWILIO_AUTH_TOKEN,
   DEV_WEBHOOK_SIGNING_SECRET,
   ENVIRONMENTS,
   LOG_LEVELS,
   type Environment,
 } from "../constants/app.js";
-import type { AppConfig, DatabaseConfig, SqlServerConfig } from "../interfaces/app-config.interface.js";
+import type { AppConfig, DatabaseConfig, SqlServerConfig, TelephonyConfig } from "../interfaces/app-config.interface.js";
 import { EnvReader, type EnvSource } from "./env-reader.js";
 
 // Loads .env into process.env. Variables already set in the real environment win.
@@ -30,6 +32,7 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
 
   const nodeEnv = env.oneOf("NODE_ENV", ENVIRONMENTS, "development");
   const isProduction = nodeEnv === "production";
+  const port = env.port("PORT", 3000);
 
   const config: AppConfig = {
     appName: env.string("APP_NAME", "AI Healthcare Voice Agent"),
@@ -39,7 +42,7 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
     logLevel: env.oneOf("LOG_LEVEL", LOG_LEVELS, isProduction ? "info" : "debug"),
     server: Object.freeze({
       host: env.string("HOST", "0.0.0.0"),
-      port: env.port("PORT", 3000),
+      port,
       trustProxyHops: env.integer("TRUST_PROXY_HOPS", { defaultValue: 0, min: 0, max: 10 }),
     }),
     cors: Object.freeze({
@@ -81,6 +84,7 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
       ticketTtlMs: env.integer("REALTIME_TICKET_TTL_MS", { defaultValue: 30_000, min: 1_000, max: 300_000 }),
     }),
     clinic: Object.freeze({ timeZone: loadClinicTimeZone(env) }),
+    telephony: loadTelephonyConfig(env, isProduction, port),
     database: loadDatabaseConfig(env, nodeEnv),
   };
 
@@ -110,6 +114,40 @@ function loadClinicTimeZone(env: EnvReader): string {
   }
   env.addIssue("CLINIC_TIMEZONE must be an IANA time zone such as Asia/Dhaka or America/New_York");
   return value;
+}
+
+const TWILIO_ACCOUNT_SID_PATTERN = /^AC[0-9a-f]{32}$/;
+
+/**
+ * Twilio: TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN (both or neither) and PUBLIC_BASE_URL.
+ * Development without them uses fictional placeholders, so the simulators run with no account;
+ * production without them = Twilio disabled. PUBLIC_BASE_URL defaults to this server in development.
+ */
+function loadTelephonyConfig(env: EnvReader, isProduction: boolean, port: number): TelephonyConfig {
+  const accountSid = env.optionalString("TWILIO_ACCOUNT_SID");
+  const authToken = env.optionalSecret("TWILIO_AUTH_TOKEN", { minLength: 32 });
+  if (accountSid !== undefined && !TWILIO_ACCOUNT_SID_PATTERN.test(accountSid)) {
+    env.addIssue('TWILIO_ACCOUNT_SID must be "AC" followed by 32 lowercase hex characters (Twilio Console → Account Info)');
+  }
+  if ((accountSid === undefined) !== (authToken === null)) {
+    env.addIssue("Set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN together (or neither)");
+  }
+  const twilio =
+    accountSid !== undefined && authToken !== null
+      ? Object.freeze({ accountSid, authToken })
+      : isProduction
+        ? null
+        : Object.freeze({ accountSid: DEV_TWILIO_ACCOUNT_SID, authToken: DEV_TWILIO_AUTH_TOKEN });
+
+  const publicBaseUrl = env.optionalString("PUBLIC_BASE_URL") ?? (isProduction ? "" : `http://localhost:${port}`);
+  if (publicBaseUrl !== "" && !isValidOrigin(publicBaseUrl)) {
+    env.addIssue("PUBLIC_BASE_URL must be an origin like https://clinic-dev.ngrok-free.app (no path or trailing slash)");
+  }
+  return Object.freeze({
+    publicBaseUrl,
+    twilio,
+    maxMediaStreams: env.integer("TWILIO_MEDIA_MAX_STREAMS", { defaultValue: 20, min: 1, max: 1000 }),
+  });
 }
 
 /** SQL Server identifiers we accept for database names: no brackets, quotes or spaces. */
@@ -180,6 +218,15 @@ function applyProductionChecks(env: EnvReader, appConfig: AppConfig): void {
   if (appConfig.webhooks.signingSecret === DEV_WEBHOOK_SIGNING_SECRET) {
     env.addIssue("WEBHOOK_SIGNING_SECRET must not be the development placeholder in production");
   }
+  const { twilio, publicBaseUrl } = appConfig.telephony;
+  if (twilio !== null) {
+    if (twilio.authToken === DEV_TWILIO_AUTH_TOKEN || twilio.accountSid === DEV_TWILIO_ACCOUNT_SID) {
+      env.addIssue("TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN must not be the development placeholders in production");
+    }
+    if (!publicBaseUrl.startsWith("https://")) {
+      env.addIssue("PUBLIC_BASE_URL is required in production when Twilio is enabled and must start with https://");
+    }
+  }
   const { database } = appConfig;
   if (database.provider !== "sqlserver") {
     env.addIssue("DATA_PROVIDER must be sqlserver in production (in-memory data is lost on restart)");
@@ -221,6 +268,17 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
       ticketTtlMs: appConfig.realtime.ticketTtlMs,
     },
     clinicTimeZone: appConfig.clinic.timeZone,
+    telephony: {
+      publicBaseUrl: appConfig.telephony.publicBaseUrl,
+      // Never the token: only whether Twilio is on, and whether it is the development placeholder.
+      twilio:
+        appConfig.telephony.twilio === null
+          ? "disabled"
+          : appConfig.telephony.twilio.authToken === DEV_TWILIO_AUTH_TOKEN
+            ? "development placeholder (simulators only)"
+            : "configured",
+      maxMediaStreams: appConfig.telephony.maxMediaStreams,
+    },
     database: getLoggableDatabaseConfig(appConfig.database),
   };
 }

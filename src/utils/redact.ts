@@ -3,10 +3,12 @@ const SENSITIVE_KEY_PATTERN =
 
 /**
  * Keys that hold patient data (PHI). Log IDs instead (patientId); these values are redacted
- * even if someone passes a whole record to the logger by mistake.
+ * even if someone passes a whole record to the logger by mistake. The Twilio names (From, To,
+ * Caller, Called, ForwardedFrom, CallerName) are caller phone numbers and caller-ID names: log
+ * `maskPhone(...)` under another key (e.g. `fromMasked`) instead.
  */
 const PHI_KEY_PATTERN =
-  /^(first|last|full|middle|given|family)[-_]?name$|^date[-_]?of[-_]?birth$|^dob$|phone|e-?mail|^mrn$|address|^text$/i;
+  /^(first|last|full|middle|given|family)[-_]?name$|^date[-_]?of[-_]?birth$|^dob$|phone|e-?mail|^mrn$|address|^text$|^(from|to|caller|called|forwarded[-_]?from|caller[-_]?name)$/i;
 
 export const REDACTED = "[REDACTED]";
 

@@ -3,7 +3,7 @@ import express, { type Express } from "express";
 import helmet from "helmet";
 
 import { config } from "./config/index.js";
-import { API_PREFIX, DEV_CHAT_PATH, DOCS_PATH, REQUEST_BODY_LIMIT, WEBHOOK_PATH } from "./constants/app.js";
+import { API_PREFIX, DEV_CHAT_PATH, DOCS_PATH, REQUEST_BODY_LIMIT, TWILIO_WEBHOOK_PATH, WEBHOOK_PATH } from "./constants/app.js";
 import { getRoot } from "./controllers/system.controller.js";
 import { createDependencies, type AppDependencies } from "./dependencies.js";
 import type { AppConfig } from "./interfaces/app-config.interface.js";
@@ -14,6 +14,8 @@ import { REQUEST_ID_HEADER, requestContext } from "./middleware/request-context.
 import { requestLogger } from "./middleware/request-logger.middleware.js";
 import { createDevChatRouter } from "./modules/dev-chat/dev-chat.routes.js";
 import { createDocsRouter } from "./modules/docs/docs.routes.js";
+import { createPlaceholderTwilioHandlers } from "./modules/telephony/placeholder-handlers.js";
+import { createTwilioWebhookRouter } from "./modules/telephony/twilio.routes.js";
 import { createWebhookRouter } from "./modules/webhooks/webhook.routes.js";
 import { WebhookService } from "./modules/webhooks/webhook.service.js";
 import { createApiRouter } from "./routes/index.js";
@@ -82,6 +84,11 @@ export function createApp(
 
   // 5. Webhooks BEFORE the JSON parser: signature checks need the untouched raw body.
   app.use(WEBHOOK_PATH, createWebhookRouter(new WebhookService(deps.webhookProviders, deps.webhookHandlers, deps.idempotencyStore)));
+
+  //    Twilio webhooks likewise (form-urlencoded, signed): only when Twilio is configured, else 404.
+  if (appConfig.telephony.twilio !== null) {
+    app.use(TWILIO_WEBHOOK_PATH, createTwilioWebhookRouter(appConfig.telephony, appConfig.telephony.twilio, createPlaceholderTwilioHandlers()));
+  }
 
   // 6. Body parsing (size-limited) for everything else
   app.use(express.json({ limit: REQUEST_BODY_LIMIT }));

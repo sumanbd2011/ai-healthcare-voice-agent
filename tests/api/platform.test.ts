@@ -162,6 +162,8 @@ describe("API docs (development)", () => {
       "/patients/{id}/reveal",
       "/realtime/tickets",
       "/settings/clinic",
+      "/telephony/twilio/status",
+      "/telephony/twilio/voice",
       "/webhooks/{provider}",
     ]);
     const schemas = res.body.components.schemas;

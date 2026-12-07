@@ -66,6 +66,8 @@ import {
   revealBodySchema,
   revealResponseSchema,
 } from "../patients/patient.schemas.js";
+import { TWILIO_SIGNATURE_HEADER } from "../telephony/twilio-signature.verifier.js";
+import { twilioStatusParamsSchema, twilioVoiceParamsSchema } from "../telephony/twilio.schemas.js";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../webhooks/hmac-signature.verifier.js";
 import { internalWebhookEventSchema, webhookRequest, webhookResultSchema } from "../webhooks/webhook.schemas.js";
 import { appInfoSchema, healthStatusSchema, livenessStatusSchema, readinessStatusSchema } from "./system.schemas.js";
@@ -251,6 +253,12 @@ const singleDoctorResponse = (description: string) => ({
   content: json(successEnvelope(ref(doctorResponseSchema))),
 });
 const ifMatchParameter = { $ref: "#/components/parameters/IfMatch" };
+const twilioSignatureParameter = {
+  name: TWILIO_SIGNATURE_HEADER,
+  in: "header",
+  required: true,
+  schema: { type: "string", example: "L/OH5YylLD5NRKLltdqwSvS0BnU=" },
+};
 const ifNoneMatchParameter = { $ref: "#/components/parameters/IfNoneMatch" };
 const singlePatientResponse = (description: string) => ({
   description,
@@ -320,6 +328,12 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
           "POST needs an Idempotency-Key; rescheduling needs If-Match. Responses are Cache-Control: no-store.",
       },
       { name: "Webhooks", description: "Signed machine-to-machine callbacks" },
+      {
+        name: "Telephony",
+        description:
+          "Twilio voice webhooks (form-urlencoded, signed with X-Twilio-Signature over PUBLIC_BASE_URL + path). " +
+          "Mounted only when Twilio is configured. Caller numbers are PHI: never logged in full.",
+      },
       { name: "Chat", description: "Rooms and message history (live messages use the WebSocket)" },
       { name: "Realtime", description: "WebSocket authentication for browsers" },
     ],
@@ -986,6 +1000,44 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
           },
         },
       },
+      "/telephony/twilio/voice": {
+        post: {
+          tags: ["Telephony"],
+          summary: "Twilio: an incoming call (answers TwiML)",
+          description: [
+            "Called by Twilio, not by apps. No user authentication: the signature authenticates Twilio.",
+            `\`${TWILIO_SIGNATURE_HEADER}\` = Base64(HMAC-SHA1(Auth Token, PUBLIC_BASE_URL + path + query + the form parameters sorted by name, each as name + value)).`,
+            "The URL is PUBLIC_BASE_URL (e.g. the ngrok domain), never Host / X-Forwarded-*. AccountSid must be this account's (else 403).",
+          ].join("\n"),
+          parameters: [twilioSignatureParameter],
+          requestBody: { required: true, content: { "application/x-www-form-urlencoded": { schema: toJsonSchema(twilioVoiceParamsSchema) } } },
+          responses: {
+            200: { description: "TwiML: what Twilio should do with the call", content: { "text/xml": { schema: { type: "string" } } } },
+            401: errorRef("InvalidSignature"),
+            403: errorRef("Forbidden"),
+            413: errorRef("PayloadTooLarge"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/telephony/twilio/status": {
+        post: {
+          tags: ["Telephony"],
+          summary: "Twilio: a call status callback",
+          description: "Called by Twilio when a call's status changes. Same signature rules as /telephony/twilio/voice.",
+          parameters: [twilioSignatureParameter],
+          requestBody: { required: true, content: { "application/x-www-form-urlencoded": { schema: toJsonSchema(twilioStatusParamsSchema) } } },
+          responses: {
+            204: { description: "Recorded" },
+            401: errorRef("InvalidSignature"),
+            403: errorRef("Forbidden"),
+            413: errorRef("PayloadTooLarge"),
+            415: errorRef("UnsupportedMediaType"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
       "/webhooks/{provider}": {
         parameters: parametersFrom(webhookRequest.params, "path"),
         post: {
@@ -996,7 +1048,7 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
             `\`${SIGNATURE_HEADER}\` = \`v1=\` + hex(HMAC-SHA256(secret, \`<timestamp>.<raw body>\`)),`,
             `\`${TIMESTAMP_HEADER}\` = Unix seconds (must be within 5 minutes).`,
             "Re-sending an event ID returns status `duplicate` without re-processing.",
-            "Twilio uses a different scheme (X-Twilio-Signature) and is not supported yet.",
+            "Twilio uses a different scheme (X-Twilio-Signature): see /telephony/twilio/*.",
           ].join("\n"),
           parameters: [
             { name: SIGNATURE_HEADER, in: "header", required: true, schema: { type: "string", example: "v1=5d41402abc4b2a76b9719d911017c592..." } },

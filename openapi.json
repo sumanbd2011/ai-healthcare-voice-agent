@@ -40,6 +40,10 @@
       "description": "Signed machine-to-machine callbacks"
     },
     {
+      "name": "Telephony",
+      "description": "Twilio voice webhooks (form-urlencoded, signed with X-Twilio-Signature over PUBLIC_BASE_URL + path). Mounted only when Twilio is configured. Caller numbers are PHI: never logged in full."
+    },
+    {
       "name": "Chat",
       "description": "Rooms and message history (live messages use the WebSocket)"
     },
@@ -3153,6 +3157,215 @@
         }
       }
     },
+    "/telephony/twilio/voice": {
+      "post": {
+        "tags": [
+          "Telephony"
+        ],
+        "summary": "Twilio: an incoming call (answers TwiML)",
+        "description": "Called by Twilio, not by apps. No user authentication: the signature authenticates Twilio.\n`x-twilio-signature` = Base64(HMAC-SHA1(Auth Token, PUBLIC_BASE_URL + path + query + the form parameters sorted by name, each as name + value)).\nThe URL is PUBLIC_BASE_URL (e.g. the ngrok domain), never Host / X-Forwarded-*. AccountSid must be this account's (else 403).",
+        "parameters": [
+          {
+            "name": "x-twilio-signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "L/OH5YylLD5NRKLltdqwSvS0BnU="
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "AccountSid": {
+                    "type": "string",
+                    "pattern": "^AC[0-9a-f]{32}$"
+                  },
+                  "CallSid": {
+                    "type": "string",
+                    "pattern": "^CA[0-9a-f]{32}$"
+                  },
+                  "CallStatus": {
+                    "type": "string",
+                    "enum": [
+                      "queued",
+                      "initiated",
+                      "ringing",
+                      "in-progress",
+                      "completed",
+                      "busy",
+                      "failed",
+                      "no-answer",
+                      "canceled"
+                    ]
+                  },
+                  "Direction": {
+                    "type": "string",
+                    "enum": [
+                      "inbound",
+                      "outbound-api",
+                      "outbound-dial"
+                    ]
+                  },
+                  "From": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "To": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "AccountSid",
+                  "CallSid",
+                  "CallStatus",
+                  "Direction",
+                  "From",
+                  "To"
+                ],
+                "additionalProperties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "TwiML: what Twilio should do with the call",
+            "content": {
+              "text/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/InvalidSignature"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/telephony/twilio/status": {
+      "post": {
+        "tags": [
+          "Telephony"
+        ],
+        "summary": "Twilio: a call status callback",
+        "description": "Called by Twilio when a call's status changes. Same signature rules as /telephony/twilio/voice.",
+        "parameters": [
+          {
+            "name": "x-twilio-signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "L/OH5YylLD5NRKLltdqwSvS0BnU="
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "AccountSid": {
+                    "type": "string",
+                    "pattern": "^AC[0-9a-f]{32}$"
+                  },
+                  "CallSid": {
+                    "type": "string",
+                    "pattern": "^CA[0-9a-f]{32}$"
+                  },
+                  "CallStatus": {
+                    "type": "string",
+                    "enum": [
+                      "queued",
+                      "initiated",
+                      "ringing",
+                      "in-progress",
+                      "completed",
+                      "busy",
+                      "failed",
+                      "no-answer",
+                      "canceled"
+                    ]
+                  },
+                  "Direction": {
+                    "type": "string",
+                    "enum": [
+                      "inbound",
+                      "outbound-api",
+                      "outbound-dial"
+                    ]
+                  },
+                  "From": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "To": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "CallDuration": {
+                    "type": "string",
+                    "pattern": "^\\d{1,7}$"
+                  }
+                },
+                "required": [
+                  "AccountSid",
+                  "CallSid",
+                  "CallStatus",
+                  "Direction",
+                  "From",
+                  "To"
+                ],
+                "additionalProperties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded"
+          },
+          "401": {
+            "$ref": "#/components/responses/InvalidSignature"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
     "/webhooks/{provider}": {
       "parameters": [
         {
@@ -3171,7 +3384,7 @@
           "Webhooks"
         ],
         "summary": "Receive a signed webhook event",
-        "description": "No user authentication; the HMAC signature authenticates the sender.\n`x-webhook-signature` = `v1=` + hex(HMAC-SHA256(secret, `<timestamp>.<raw body>`)),\n`x-webhook-timestamp` = Unix seconds (must be within 5 minutes).\nRe-sending an event ID returns status `duplicate` without re-processing.\nTwilio uses a different scheme (X-Twilio-Signature) and is not supported yet.",
+        "description": "No user authentication; the HMAC signature authenticates the sender.\n`x-webhook-signature` = `v1=` + hex(HMAC-SHA256(secret, `<timestamp>.<raw body>`)),\n`x-webhook-timestamp` = Unix seconds (must be within 5 minutes).\nRe-sending an event ID returns status `duplicate` without re-processing.\nTwilio uses a different scheme (X-Twilio-Signature): see /telephony/twilio/*.",
         "parameters": [
           {
             "name": "x-webhook-signature",

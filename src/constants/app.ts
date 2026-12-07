@@ -43,6 +43,20 @@ export const DEV_WEBHOOK_SIGNING_SECRET = "dev-only-insecure-webhook-secret-do-n
 /** WebSocket endpoint (HTTP upgrade), versioned like the REST API. */
 export const REALTIME_PATH = `/ws/${API_VERSION}/realtime` as const;
 
+/** Telephony webhooks (Twilio sends form-urlencoded POSTs here). */
+export const TELEPHONY_PATH = `${API_PREFIX}/telephony` as const;
+export const TWILIO_WEBHOOK_PATH = `${TELEPHONY_PATH}/twilio` as const;
+
+/** Twilio Media Streams WebSocket (<Connect><Stream url="wss://PUBLIC_HOST/ws/v1/twilio/media">). */
+export const TWILIO_MEDIA_PATH = `/ws/${API_VERSION}/twilio/media` as const;
+
+/**
+ * Development placeholders for Twilio, so the simulators work with no account. Never valid in
+ * production (config validation rejects them). The SID is fictional: "AC" + 32 zeros.
+ */
+export const DEV_TWILIO_AUTH_TOKEN = "dev-only-twilio-auth-token-not-a-real-one";
+export const DEV_TWILIO_ACCOUNT_SID = "AC00000000000000000000000000000000";
+
 /** Development-only browser chat client (static files in public/dev-chat). */
 export const DEV_CHAT_PATH = "/dev/chat";
 

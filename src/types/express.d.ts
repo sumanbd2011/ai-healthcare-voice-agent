@@ -11,6 +11,8 @@ declare global {
       auth?: AuthenticatedUser;
       /** Parsed, validated input set by `validateRequest`. Read it with `getValidated()`. */
       validated?: unknown;
+      /** Twilio webhook parameters, set only after the X-Twilio-Signature check passed. */
+      twilioParams?: Readonly<Record<string, string>>;
     }
   }
 }

@@ -244,13 +244,15 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 
 ## Phase 4: Twilio telephony
 
-- [ ] **4.0 [USER ACTION]** Before this phase, you need:
+**Simulator-first (your instruction at the Phase 4 start):** 4.1–4.4 are built and tested against a local Twilio webhook simulator and a Media Streams simulator, with no account. Every Twilio/ngrok [USER ACTION] (4.0 + 4.5) is collected ONCE in `docs/USER-ACTIONS.md` after 4.4 passes.
+
+- [ ] **4.0 [USER ACTION]** (collected with 4.5, after the simulated steps) You need:
   - a Twilio account (trial is fine);
   - a voice-capable phone number (US numbers are cheapest for testing);
   - an ngrok account, its authtoken, and ngrok installed;
   - a staff phone number for handoff.
   - I will write the exact steps to `docs/USER-ACTIONS.md`.
-- [ ] **4.1 Telephony interface + simulated provider; Twilio webhook security**
+- [x] **4.1 Telephony interface + simulated provider; Twilio webhook security** (done: `docs/phase-04/step-4.1.md`)
   - **Deliverables:**
     - `PUBLIC_BASE_URL` and `TRUST_PROXY_HOPS` set up for ngrok.
     - A router for form-urlencoded webhooks.

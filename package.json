@@ -20,7 +20,8 @@
     "db:migrate:test": "tsx src/infrastructure/database/migrate.cli.ts latest --test",
     "db:migrate:down:test": "tsx src/infrastructure/database/migrate.cli.ts down --test",
     "db:status:test": "tsx src/infrastructure/database/migrate.cli.ts status --test",
-    "db:seed": "tsx src/infrastructure/database/seed.cli.ts"
+    "db:seed": "tsx src/infrastructure/database/seed.cli.ts",
+    "simulate:call": "tsx src/modules/telephony/simulator/simulate-call.cli.ts"
   },
   "keywords": [],
   "author": "",
