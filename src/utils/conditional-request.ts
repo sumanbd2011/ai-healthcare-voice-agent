@@ -60,6 +60,51 @@ export function expectedVersions(ifMatch: IfMatch | undefined): readonly string[
   return ifMatch === undefined || ifMatch.any ? undefined : ifMatch.versions;
 }
 
+/**
+ * Parses an If-None-Match header on a WRITE (RFC 9110 §13.1.2). Only `*` is supported:
+ * "create it only if it does not exist yet". Returns `undefined` when the header is absent.
+ * Entity-tag lists are meant for GET caching, not writes, so they are a 400 here.
+ */
+export function parseIfNoneMatch(header: string | undefined): "*" | undefined {
+  if (header === undefined) return undefined;
+  if (header.trim() === "*") return "*";
+  throw AppError.badRequest('Unsupported If-None-Match header: on a write only "*" (create only if it does not exist yet) is accepted');
+}
+
+/**
+ * A write precondition a repository checks ATOMICALLY (under the same lock as the write):
+ *   exists    If-Match: *            only if the resource already exists
+ *   absent    If-None-Match: *       only if it does not exist yet (safe first create)
+ *   versions  If-Match: "v1", "v2"   only if its current version is one of these
+ */
+export type WritePrecondition =
+  | { readonly kind: "exists" }
+  | { readonly kind: "absent" }
+  | { readonly kind: "versions"; readonly versions: readonly string[] };
+
+/** Combines If-Match and If-None-Match into one precondition (`undefined` = none). Both at once is a 400. */
+export function writePrecondition(ifMatch: IfMatch | undefined, ifNoneMatch: "*" | undefined): WritePrecondition | undefined {
+  if (ifMatch !== undefined && ifNoneMatch !== undefined) {
+    throw AppError.badRequest("Send either If-Match (update a version you have seen) or If-None-Match: * (create), not both");
+  }
+  if (ifNoneMatch !== undefined) return { kind: "absent" };
+  if (ifMatch === undefined) return undefined;
+  return ifMatch.any ? { kind: "exists" } : { kind: "versions", versions: ifMatch.versions };
+}
+
+/** Does a resource whose current version is `current` (`undefined` = it does not exist) satisfy `precondition`? */
+export function satisfiesPrecondition(precondition: WritePrecondition | undefined, current: string | undefined): boolean {
+  if (precondition === undefined) return true;
+  switch (precondition.kind) {
+    case "exists":
+      return current !== undefined;
+    case "absent":
+      return current === undefined;
+    case "versions":
+      return current !== undefined && precondition.versions.some((version) => version.toUpperCase() === current.toUpperCase());
+  }
+}
+
 function malformed(): AppError {
   return AppError.badRequest('Malformed If-Match header: use "*" or a list of quoted ETags, e.g. If-Match: "00000000000007D1"');
 }

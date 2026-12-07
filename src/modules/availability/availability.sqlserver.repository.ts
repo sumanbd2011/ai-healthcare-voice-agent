@@ -9,6 +9,7 @@ import type {
 } from "../../infrastructure/database/database.types.js";
 import { fromRowVersion, isGuid } from "../../infrastructure/database/query-helpers.js";
 import { RangeOverlapError, VersionMismatchError } from "../../repositories/repository-errors.js";
+import { satisfiesPrecondition, type WritePrecondition } from "../../utils/conditional-request.js";
 import {
   SLOT_MINUTES,
   sortWeeklyHours,
@@ -106,18 +107,16 @@ export class SqlServerAvailabilityRepository implements AvailabilityRepository {
       .sort((a, b) => a.doctorId.localeCompare(b.doctorId));
   }
 
-  async saveSchedule(doctorId: string, input: NewSchedule, expectedVersions?: readonly string[]): Promise<DoctorScheduleEntity | undefined> {
+  async saveSchedule(doctorId: string, input: NewSchedule, precondition?: WritePrecondition): Promise<DoctorScheduleEntity | undefined> {
     if (!isGuid(doctorId)) return undefined;
     return runQuery(() =>
       this.db.transaction().execute(async (trx) => {
         if (!(await lockDoctor(trx, doctorId))) return undefined;
 
+        // The doctor row lock serializes writers, so two "first" saves can't both see "no schedule yet".
         const current = await trx.selectFrom("DoctorSchedules").selectAll().where("DoctorId", "=", doctorId).executeTakeFirst();
-        if (expectedVersions !== undefined) {
-          const currentVersion = current === undefined ? undefined : fromRowVersion(current.RowVersion);
-          if (currentVersion === undefined || !expectedVersions.some((version) => version.toUpperCase() === currentVersion)) {
-            throw new VersionMismatchError();
-          }
+        if (!satisfiesPrecondition(precondition, current === undefined ? undefined : fromRowVersion(current.RowVersion))) {
+          throw new VersionMismatchError();
         }
 
         const updatedAt = new Date(input.updatedAt);

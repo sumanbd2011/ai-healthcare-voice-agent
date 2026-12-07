@@ -112,6 +112,36 @@ describe("Availability API (in memory, America/New_York)", () => {
     assert.equal((await putSchedule(WEEKDAYS, { ...STAFF, "If-Match": "*" })).status, 200);
   });
 
+  it("If-None-Match: * creates the FIRST schedule only once: the second creator gets 412 and nothing is overwritten", async () => {
+    const first = await putSchedule(WEEKDAYS, { ...STAFF, "If-None-Match": "*" });
+    assert.equal(first.status, 200, first.text);
+    assert.match(first.headers.get("etag") ?? "", /^"[0-9A-F]{16}"$/);
+
+    const second = await putSchedule({ ...WEEKDAYS, slotMinutes: 60 }, { ...STAFF, "If-None-Match": "*" });
+    assert.equal(second.status, 412);
+    assert.equal(second.body.error.code, "PRECONDITION_FAILED");
+    assert.equal((await request(url(`/doctors/${doctorId}/availability`), { headers: PATIENT })).body.data.slotMinutes, 30);
+  });
+
+  it("parallel first saves with If-None-Match: * → exactly one 200, the rest 412", async () => {
+    const results = await Promise.all(
+      [15, 30, 60, 15, 30].map((slotMinutes) => putSchedule({ ...WEEKDAYS, slotMinutes }, { ...STAFF, "If-None-Match": "*" })),
+    );
+    assert.deepEqual(results.map((res) => res.status).sort(), [200, 412, 412, 412, 412]);
+    const winner = results.find((res) => res.status === 200);
+    const read = await request(url(`/doctors/${doctorId}/availability`), { headers: PATIENT });
+    assert.equal(read.body.data.slotMinutes, winner?.body.data.slotMinutes);
+  });
+
+  it("If-None-Match accepts only *; If-Match together with If-None-Match is a 400", async () => {
+    const tagged = await putSchedule(WEEKDAYS, { ...STAFF, "If-None-Match": '"0000000000000001"' });
+    assert.equal(tagged.status, 400);
+    assert.equal(tagged.body.error.code, "BAD_REQUEST");
+    const both = await putSchedule(WEEKDAYS, { ...STAFF, "If-None-Match": "*", "If-Match": "*" });
+    assert.equal(both.status, 400);
+    assert.equal((await request(url(`/doctors/${doctorId}/availability`), { headers: PATIENT })).body.data.version, null, "nothing saved");
+  });
+
   it("validates the schedule: HH:MM on 5 minutes, end after start, one slot long, no same-day overlap, allowed slot lengths", async () => {
     const issuesOf = async (body: unknown) => {
       const res = await putSchedule(body);

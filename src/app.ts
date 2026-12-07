@@ -51,6 +51,7 @@ export function createApp(
         "Content-Type",
         "Authorization",
         "If-Match",
+        "If-None-Match",
         "Idempotency-Key",
         REQUEST_ID_HEADER,
         ...(appConfig.auth.mode === "mock" ? [DEV_USER_ID_HEADER, DEV_USER_ROLES_HEADER] : []),

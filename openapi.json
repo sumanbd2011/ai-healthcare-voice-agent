@@ -988,7 +988,7 @@
           "Availability"
         ],
         "summary": "Replace a doctor's weekly schedule",
-        "description": "Staff, admin, or the doctor themself. Hours are LOCAL times in the clinic's zone; the same local time is kept across DST. Send If-Match with the ETag to avoid overwriting someone else's change (\"*\" = only if a schedule exists).",
+        "description": "Staff, admin, or the doctor themself. Hours are LOCAL times in the clinic's zone; the same local time is kept across DST. Send If-Match with the ETag to avoid overwriting someone else's change (\"*\" = only if a schedule exists). For the FIRST schedule (`version` is null) send If-None-Match: * instead: if someone saved one meanwhile, the answer is 412 and nothing is overwritten. Sending both headers is a 400.",
         "security": [
           {
             "devUserId": [],
@@ -998,6 +998,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "requestBody": {
@@ -5407,6 +5410,19 @@
           "type": "string"
         },
         "example": "\"00000000000007D1\""
+      },
+      "IfNoneMatch": {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "description": "Optional, only \"*\": create the resource only if it does not exist yet; if it does, the request fails with 412 and nothing is written.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "*"
+          ]
+        },
+        "example": "*"
       }
     }
   }

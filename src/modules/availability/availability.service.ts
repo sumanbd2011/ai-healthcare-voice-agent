@@ -1,7 +1,7 @@
 import type { AuthenticatedUser } from "../../interfaces/auth.interface.js";
 import { RangeOverlapError, VersionMismatchError } from "../../repositories/repository-errors.js";
 import { AppError } from "../../utils/app-error.js";
-import { expectedVersions, type IfMatch } from "../../utils/conditional-request.js";
+import type { WritePrecondition } from "../../utils/conditional-request.js";
 import { logger } from "../../utils/logger.js";
 import type { DoctorRepository } from "../doctors/doctor.repository.js";
 import {
@@ -72,19 +72,25 @@ export class AvailabilityService {
     return { schedule: this.toScheduleResponse(doctorId, schedule), version: schedule?.version };
   }
 
-  async replaceSchedule(doctorId: string, input: PutScheduleDto, actor: AuthenticatedUser, ifMatch?: IfMatch): Promise<VersionedSchedule> {
+  /**
+   * `precondition` (checked atomically by the repository): If-Match (a version list, or `*` = only
+   * if a schedule exists) or If-None-Match: * (only if none exists yet: two people saving a doctor's
+   * FIRST schedule at once → one 200, one 412). Failed → 412.
+   */
+  async replaceSchedule(
+    doctorId: string,
+    input: PutScheduleDto,
+    actor: AuthenticatedUser,
+    precondition?: WritePrecondition,
+  ): Promise<VersionedSchedule> {
     this.assertCanManage(doctorId, actor);
     await this.findDoctorOrThrow(doctorId);
-    // `If-Match: *` means "only if a schedule exists" (RFC 9110); a version list is checked atomically below.
-    if (ifMatch?.any === true && (await this.availability.findSchedule(doctorId)) === undefined) {
-      throw AppError.preconditionFailed(STALE_MESSAGE);
-    }
     let saved: DoctorScheduleEntity | undefined;
     try {
       saved = await this.availability.saveSchedule(
         doctorId,
         { slotMinutes: input.slotMinutes, weeklyHours: input.weeklyHours, updatedAt: this.now().toISOString() },
-        expectedVersions(ifMatch),
+        precondition,
       );
     } catch (error) {
       if (error instanceof VersionMismatchError) throw AppError.preconditionFailed(STALE_MESSAGE);

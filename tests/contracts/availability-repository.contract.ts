@@ -8,6 +8,7 @@ import { after, describe, it } from "node:test";
 import type { AvailabilityRepository, NewTimeOff } from "../../src/modules/availability/availability.repository.js";
 import type { DoctorRepository } from "../../src/modules/doctors/doctor.repository.js";
 import { RangeOverlapError, VersionMismatchError } from "../../src/repositories/repository-errors.js";
+import type { WritePrecondition } from "../../src/utils/conditional-request.js";
 import { newDoctor } from "./doctor-repository.contract.js";
 
 export interface AvailabilityRepositories {
@@ -26,6 +27,7 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const VERSION = /^[0-9A-F]{16}$/;
 const UNKNOWN_ID = "6f1d3c8e-2b7a-4c1e-9f00-000000000000";
 const SAVED_AT = "2026-12-03T09:00:00.000Z";
+const versions = (...list: string[]): WritePrecondition => ({ kind: "versions", versions: list });
 
 function timeOff(doctorId: string, startsAt: string, endsAt: string, overrides: Partial<NewTimeOff> = {}): NewTimeOff {
   return { doctorId, startsAt, endsAt, reason: null, createdBy: "staff-1", createdAt: SAVED_AT, ...overrides };
@@ -100,17 +102,48 @@ export function describeAvailabilityRepositoryContract(name: string, options: Av
       it("checks expected versions: current → saved; stale or no schedule yet → VersionMismatchError, nothing written", async () => {
         const { availability, doctorId } = await withDoctor();
         const schedule = { slotMinutes: 15 as const, weeklyHours: [{ day: "monday" as const, start: "09:00", end: "17:00" }], updatedAt: SAVED_AT };
-        await assert.rejects(availability.saveSchedule(doctorId, schedule, ["0000000000000001"]), VersionMismatchError);
+        await assert.rejects(availability.saveSchedule(doctorId, schedule, versions("0000000000000001")), VersionMismatchError);
         assert.equal(await availability.findSchedule(doctorId), undefined);
 
         const first = await availability.saveSchedule(doctorId, schedule);
         assert.ok(first);
-        const second = await availability.saveSchedule(doctorId, { ...schedule, slotMinutes: 30 }, [first.version.toLowerCase()]);
+        const second = await availability.saveSchedule(doctorId, { ...schedule, slotMinutes: 30 }, versions(first.version.toLowerCase()));
         assert.ok(second);
-        await assert.rejects(availability.saveSchedule(doctorId, { ...schedule, slotMinutes: 60 }, [first.version]), VersionMismatchError);
+        await assert.rejects(availability.saveSchedule(doctorId, { ...schedule, slotMinutes: 60 }, versions(first.version)), VersionMismatchError);
         assert.equal((await availability.findSchedule(doctorId))?.slotMinutes, 30);
         // Garbage tokens never match.
-        await assert.rejects(availability.saveSchedule(doctorId, schedule, ["not-a-version"]), VersionMismatchError);
+        await assert.rejects(availability.saveSchedule(doctorId, schedule, versions("not-a-version")), VersionMismatchError);
+      });
+
+      it("If-Match: * (exists) needs a saved schedule; If-None-Match: * (absent) only creates the first one", async () => {
+        const { availability, doctorId } = await withDoctor();
+        const schedule = { slotMinutes: 15 as const, weeklyHours: [{ day: "monday" as const, start: "09:00", end: "12:00" }], updatedAt: SAVED_AT };
+        await assert.rejects(availability.saveSchedule(doctorId, schedule, { kind: "exists" }), VersionMismatchError);
+        assert.equal(await availability.findSchedule(doctorId), undefined);
+
+        const created = await availability.saveSchedule(doctorId, schedule, { kind: "absent" });
+        assert.equal(created?.slotMinutes, 15);
+        await assert.rejects(availability.saveSchedule(doctorId, { ...schedule, slotMinutes: 30 }, { kind: "absent" }), VersionMismatchError);
+        assert.equal((await availability.findSchedule(doctorId))?.slotMinutes, 15, "the losing create wrote nothing");
+        assert.equal((await availability.saveSchedule(doctorId, { ...schedule, slotMinutes: 60 }, { kind: "exists" }))?.slotMinutes, 60);
+      });
+
+      it("races: 10 parallel FIRST saves with If-None-Match: * → exactly 1 wins", async () => {
+        const { availability, doctorId } = await withDoctor();
+        const results = await Promise.allSettled(
+          Array.from({ length: 10 }, (_, index) =>
+            availability.saveSchedule(
+              doctorId,
+              { slotMinutes: 15, weeklyHours: [{ day: "tuesday", start: `0${index}:00`, end: `0${index}:30` }], updatedAt: SAVED_AT },
+              { kind: "absent" },
+            ),
+          ),
+        );
+        const winners = results.filter((result) => result.status === "fulfilled");
+        assert.equal(winners.length, 1);
+        for (const result of results) if (result.status === "rejected") assert.ok(result.reason instanceof VersionMismatchError);
+        // Only the winner's single interval is stored: no loser's hours were merged in.
+        assert.equal((await availability.findSchedule(doctorId))?.weeklyHours.length, 1);
       });
 
       it("listSchedules returns every saved schedule with its hours, ordered by doctor id", async () => {
@@ -143,7 +176,7 @@ export function describeAvailabilityRepositoryContract(name: string, options: Av
             availability.saveSchedule(
               doctorId,
               { slotMinutes: 15, weeklyHours: [{ day: "monday", start: `0${index}:00`, end: `0${index}:30` }], updatedAt: SAVED_AT },
-              [first.version],
+              versions(first.version),
             ),
           ),
         );

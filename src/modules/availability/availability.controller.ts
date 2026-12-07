@@ -6,7 +6,7 @@ import type { AuthenticatedUser } from "../../interfaces/auth.interface.js";
 import { getValidated } from "../../middleware/validate-request.middleware.js";
 import { sendNoContent, sendSuccess } from "../../utils/api-response.js";
 import { AppError } from "../../utils/app-error.js";
-import { parseIfMatch, toEtag } from "../../utils/conditional-request.js";
+import { parseIfMatch, parseIfNoneMatch, toEtag, writePrecondition } from "../../utils/conditional-request.js";
 import type { AvailabilityService, VersionedSchedule } from "./availability.service.js";
 import {
   createTimeOffRequest,
@@ -41,13 +41,11 @@ export function createAvailabilityController(service: AvailabilityService) {
       sendSuccess(res, schedule, { message: "Doctor schedule retrieved" });
     },
 
-    /** PUT /doctors/:id/availability → 200 + ETag; 412 if If-Match is stale */
+    /** PUT /doctors/:id/availability → 200 + ETag; 412 if If-Match is stale or If-None-Match: * finds a saved one */
     async replaceSchedule(req: Request, res: Response): Promise<void> {
       const { params, body } = getValidated(req, putScheduleRequest);
-      const schedule = withEtag(
-        res,
-        await service.replaceSchedule(params.id, body, currentUser(req), parseIfMatch(req.get("If-Match"))),
-      );
+      const precondition = writePrecondition(parseIfMatch(req.get("If-Match")), parseIfNoneMatch(req.get("If-None-Match")));
+      const schedule = withEtag(res, await service.replaceSchedule(params.id, body, currentUser(req), precondition));
       sendSuccess(res, schedule, { message: "Doctor schedule saved" });
     },
 

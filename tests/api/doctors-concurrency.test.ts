@@ -143,6 +143,7 @@ describe("Doctors API: ETag and If-Match (optimistic concurrency)", () => {
     });
     assert.equal(preflight.status, 204);
     assert.match(preflight.headers.get("access-control-allow-headers") ?? "", /If-Match/);
+    assert.match(preflight.headers.get("access-control-allow-headers") ?? "", /If-None-Match/);
 
     const res = await request(api, { headers: { ...ADMIN, Origin: "http://localhost:5173" } });
     assert.match(res.headers.get("access-control-expose-headers") ?? "", /ETag/);

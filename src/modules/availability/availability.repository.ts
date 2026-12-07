@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { nextVersion } from "../../repositories/memory-version.js";
 import type { DoctorRepository } from "../doctors/doctor.repository.js";
 import { RangeOverlapError, VersionMismatchError } from "../../repositories/repository-errors.js";
+import { satisfiesPrecondition, type WritePrecondition } from "../../utils/conditional-request.js";
 import { dayNumber, type WeeklyHours } from "./clinic-time.js";
 
 /** Slot lengths a doctor can choose (minutes). CK_DoctorSchedules_SlotMinutes mirrors this list. */
@@ -38,8 +39,10 @@ export type NewTimeOff = Omit<TimeOffEntity, "id">;
 
 /**
  * Data-access contract (tests/contracts/availability-repository.contract.ts).
- * - saveSchedule replaces the whole schedule atomically; `expectedVersions` (If-Match) →
- *   VersionMismatchError when the current version differs or no schedule exists yet.
+ * - saveSchedule replaces the whole schedule atomically. Its `precondition` is checked under the
+ *   same lock as the write → VersionMismatchError when it fails: `versions` (If-Match) when the
+ *   current version differs or no schedule exists yet; `exists` (If-Match: *) when there is none;
+ *   `absent` (If-None-Match: *) when one was already saved (two people creating the first one).
  * - addTimeOff rejects a range that overlaps another of the same doctor (RangeOverlapError);
  *   touching ranges ([9,12) and [12,15)) do not overlap.
  * - `undefined` from saveSchedule / addTimeOff = the doctor does not exist.
@@ -49,7 +52,7 @@ export interface AvailabilityRepository {
   findSchedule(doctorId: string): Promise<DoctorScheduleEntity | undefined>;
   /** Every saved schedule (of existing doctors), by doctor id. For "who works today?". */
   listSchedules(): Promise<DoctorScheduleEntity[]>;
-  saveSchedule(doctorId: string, schedule: NewSchedule, expectedVersions?: readonly string[]): Promise<DoctorScheduleEntity | undefined>;
+  saveSchedule(doctorId: string, schedule: NewSchedule, precondition?: WritePrecondition): Promise<DoctorScheduleEntity | undefined>;
   /** Time-off overlapping [from, to) (UTC ISO), by start then id. */
   listTimeOff(doctorId: string, from: string, to: string): Promise<TimeOffEntity[]>;
   addTimeOff(input: NewTimeOff): Promise<TimeOffEntity | undefined>;
@@ -97,13 +100,11 @@ export class InMemoryAvailabilityRepository implements AvailabilityRepository {
     return schedules;
   }
 
-  async saveSchedule(doctorId: string, input: NewSchedule, expectedVersions?: readonly string[]) {
+  async saveSchedule(doctorId: string, input: NewSchedule, precondition?: WritePrecondition) {
     if (!(await this.doctorExists(doctorId))) return undefined;
     const key = doctorId.toLowerCase();
     const current = this.schedules.get(key);
-    if (expectedVersions !== undefined && (current === undefined || !expectedVersions.some((v) => v.toUpperCase() === current.version))) {
-      throw new VersionMismatchError();
-    }
+    if (!satisfiesPrecondition(precondition, current?.version)) throw new VersionMismatchError();
     const saved: DoctorScheduleEntity = {
       doctorId: key,
       slotMinutes: input.slotMinutes,

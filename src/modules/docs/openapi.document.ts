@@ -251,6 +251,7 @@ const singleDoctorResponse = (description: string) => ({
   content: json(successEnvelope(ref(doctorResponseSchema))),
 });
 const ifMatchParameter = { $ref: "#/components/parameters/IfMatch" };
+const ifNoneMatchParameter = { $ref: "#/components/parameters/IfNoneMatch" };
 const singlePatientResponse = (description: string) => ({
   description,
   headers: { ETag: { $ref: "#/components/headers/ETag" } },
@@ -528,9 +529,11 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
           summary: "Replace a doctor's weekly schedule",
           description:
             "Staff, admin, or the doctor themself. Hours are LOCAL times in the clinic's zone; the same local time is kept across DST. " +
-            "Send If-Match with the ETag to avoid overwriting someone else's change (\"*\" = only if a schedule exists).",
+            "Send If-Match with the ETag to avoid overwriting someone else's change (\"*\" = only if a schedule exists). " +
+            "For the FIRST schedule (`version` is null) send If-None-Match: * instead: if someone saved one meanwhile, the answer is 412 and nothing is overwritten. " +
+            "Sending both headers is a 400.",
           security: doctorSecurity,
-          parameters: [ifMatchParameter],
+          parameters: [ifMatchParameter, ifNoneMatchParameter],
           requestBody: { required: true, content: json(ref(putScheduleBodySchema)) },
           responses: {
             200: {
@@ -1069,6 +1072,14 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
           description: 'Optional. The ETag from your last read (or "*"). If the resource changed since, the request fails with 412 and nothing is written.',
           schema: { type: "string" },
           example: '"00000000000007D1"',
+        },
+        IfNoneMatch: {
+          name: "If-None-Match",
+          in: "header",
+          required: false,
+          description: 'Optional, only "*": create the resource only if it does not exist yet; if it does, the request fails with 412 and nothing is written.',
+          schema: { type: "string", enum: ["*"] },
+          example: "*",
         },
       },
     },

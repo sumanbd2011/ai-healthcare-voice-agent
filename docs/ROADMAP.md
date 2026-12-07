@@ -237,6 +237,11 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - Summary and tag, then **STOP**.
   - Review follow-ups recorded for later: first save of a schedule has no version (needs `If-None-Match: *` → 412 here in the API); Express weak auto-ETags on unversioned responses; ~840 kB JS chunk (route `lazy()`); batch "names" endpoint for the week calendar; native date/time inputs follow the browser locale.
 
+### Phase 3 follow-ups (before Phase 4)
+
+- [x] **3.F1 First-schedule race** (done: `docs/phase-03/follow-up-first-schedule-race.md`): the first save of a weekly schedule sends `If-None-Match: *`; the API checks it atomically under the doctor lock (412 if one exists); the dashboard shows the R1 reload flow.
+- [ ] **3.F2 Route-based code splitting** (dashboard): `React.lazy` + `Suspense` with the existing skeletons, no layout shift; initial bundle size before/after.
+
 ## Phase 4: Twilio telephony
 
 - [ ] **4.0 [USER ACTION]** Before this phase, you need:
