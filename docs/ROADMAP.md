@@ -230,11 +230,12 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 - [x] **3.9 Staff chat page** (done: `dashboard/docs/phase-03/step-3.9.md`):
   - tickets + WebSocket, resume, typing and presence;
   - `/dev/chat` stays dev-only.
-- [ ] **3.10 Settings + polish + Phase 3 close**
+- [x] **3.10 Settings + polish + Phase 3 close** (done: `dashboard/docs/phase-03/step-3.10.md`, summary `dashboard/docs/phase-03/summary.md`, tag `phase-3-complete` in the dashboard repo)
   - A settings page (timezone display, profile).
   - A full responsive and accessibility pass.
   - The review checks the screenshots against the UI/UX standards.
   - Summary and tag, then **STOP**.
+  - Review follow-ups recorded for later: first save of a schedule has no version (needs `If-None-Match: *` → 412 here in the API); Express weak auto-ETags on unversioned responses; ~840 kB JS chunk (route `lazy()`); batch "names" endpoint for the week calendar; native date/time inputs follow the browser locale.
 
 ## Phase 4: Twilio telephony
 
