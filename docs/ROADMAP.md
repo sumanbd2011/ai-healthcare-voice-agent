@@ -240,7 +240,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 ### Phase 3 follow-ups (before Phase 4)
 
 - [x] **3.F1 First-schedule race** (done: `docs/phase-03/follow-up-first-schedule-race.md`): the first save of a weekly schedule sends `If-None-Match: *`; the API checks it atomically under the doctor lock (412 if one exists); the dashboard shows the R1 reload flow.
-- [ ] **3.F2 Route-based code splitting** (dashboard): `React.lazy` + `Suspense` with the existing skeletons, no layout shift; initial bundle size before/after.
+- [x] **3.F2 Route-based code splitting** (done: `dashboard/docs/phase-03/follow-up-code-splitting.md`): every page is a `React.lazy` chunk, page-shaped skeleton in the shell's `Suspense`; first-visit JS 867.63 kB (263.07 kB gzip) → 591.75 kB (185.51 kB gzip) + the page chunk; 650 kB entry budget tested.
 
 ## Phase 4: Twilio telephony
 
