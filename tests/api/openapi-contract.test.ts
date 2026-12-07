@@ -106,7 +106,7 @@ describe("OpenAPI contract", () => {
     );
     assert.deepEqual(
       lists.map((list) => list.path).sort(),
-      ["/appointments", "/chat/rooms", "/doctors", "/patients", "/patients/{id}/access-log"],
+      ["/appointments", "/calls", "/chat/rooms", "/doctors", "/patients", "/patients/{id}/access-log"],
     );
     for (const { path, operation } of lists) {
       const parameter = (name: string) => operation.parameters?.find((candidate) => candidate.name === name && candidate.in === "query");

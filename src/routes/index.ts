@@ -19,6 +19,8 @@ import { createPatientRouter } from "../modules/patients/patient.routes.js";
 import { PatientService } from "../modules/patients/patient.service.js";
 import { createRealtimeTicketRouter } from "../modules/realtime/realtime-ticket.routes.js";
 import { createRealtimeDiagnosticsRouter } from "../modules/realtime/realtime.diagnostics.routes.js";
+import { createCallService } from "../modules/telephony/call-service.factory.js";
+import { createCallRouter } from "../modules/telephony/call.routes.js";
 import { createReadinessService } from "../services/readiness.service.js";
 import { createHealthRouter } from "./health.routes.js";
 import { systemRouter } from "./system.routes.js";
@@ -56,6 +58,7 @@ export function createApiRouter(
     timeZone: appConfig.clinic.timeZone,
   });
   apiRouter.use("/me", createMeRouter(dashboardService, authenticate));
+  apiRouter.use("/calls", createCallRouter(createCallService(appConfig, deps), authenticate));
   apiRouter.use("/dashboard", createDashboardRouter(dashboardService, authenticate));
   apiRouter.use("/settings", createSettingsRouter(availabilityService, authenticate));
   // Doctor sub-routes first: they match only /doctors/:id/availability..., /time-off... and /slots.

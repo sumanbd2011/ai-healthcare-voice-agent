@@ -14,7 +14,7 @@ import { REQUEST_ID_HEADER, requestContext } from "./middleware/request-context.
 import { requestLogger } from "./middleware/request-logger.middleware.js";
 import { createDevChatRouter } from "./modules/dev-chat/dev-chat.routes.js";
 import { createDocsRouter } from "./modules/docs/docs.routes.js";
-import { createPlaceholderTwilioHandlers } from "./modules/telephony/placeholder-handlers.js";
+import { createCallService } from "./modules/telephony/call-service.factory.js";
 import { createTwilioWebhookRouter } from "./modules/telephony/twilio.routes.js";
 import { createWebhookRouter } from "./modules/webhooks/webhook.routes.js";
 import { WebhookService } from "./modules/webhooks/webhook.service.js";
@@ -87,7 +87,7 @@ export function createApp(
 
   //    Twilio webhooks likewise (form-urlencoded, signed): only when Twilio is configured, else 404.
   if (appConfig.telephony.twilio !== null) {
-    app.use(TWILIO_WEBHOOK_PATH, createTwilioWebhookRouter(appConfig.telephony, appConfig.telephony.twilio, createPlaceholderTwilioHandlers()));
+    app.use(TWILIO_WEBHOOK_PATH, createTwilioWebhookRouter(appConfig.telephony, appConfig.telephony.twilio, createCallService(appConfig, deps)));
   }
 
   // 6. Body parsing (size-limited) for everything else

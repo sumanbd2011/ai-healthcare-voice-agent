@@ -260,7 +260,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - **Acceptance:**
     - Tests with known-good signature vectors pass.
     - A tampered body, URL or proxy header → 401.
-- [ ] **4.2 Incoming call → TwiML `<Connect><Stream>`**
+- [x] **4.2 Incoming call → TwiML `<Connect><Stream>`** (done: `docs/phase-04/step-4.2.md`)
   - A `Calls` table: CallSid unique; From/To treated as PHI; status; timestamps; optional `patientId`.
   - Caller lookup by phone.
   - A status-callback webhook and the call state machine.

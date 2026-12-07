@@ -66,6 +66,7 @@ import {
   revealBodySchema,
   revealResponseSchema,
 } from "../patients/patient.schemas.js";
+import { callResponseSchema, listCallsQuerySchema, MAX_CALL_PAGE_SIZE } from "../telephony/call.schemas.js";
 import { TWILIO_SIGNATURE_HEADER } from "../telephony/twilio-signature.verifier.js";
 import { twilioStatusParamsSchema, twilioVoiceParamsSchema } from "../telephony/twilio.schemas.js";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../webhooks/hmac-signature.verifier.js";
@@ -116,6 +117,7 @@ const componentSchemas = [
   appInfoSchema,
   livenessStatusSchema,
   readinessStatusSchema,
+  callResponseSchema,
 ] as const;
 
 // "input" = what clients SEND (fields with defaults become optional).
@@ -328,6 +330,12 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
           "POST needs an Idempotency-Key; rescheduling needs If-Match. Responses are Cache-Control: no-store.",
       },
       { name: "Webhooks", description: "Signed machine-to-machine callbacks" },
+      {
+        name: "Calls",
+        description:
+          "Phone calls, for staff and admins: live calls (?state=active) and history. Caller numbers are PHI and only ever " +
+          "returned masked (last 4 digits). Responses are Cache-Control: no-store. Live changes: WebSocket channel `calls.live`.",
+      },
       {
         name: "Telephony",
         description:
@@ -997,6 +1005,37 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
             },
             401: errorRef("Unauthorized"),
             429: errorRef("TooManyRequests"),
+          },
+        },
+      },
+      "/calls": {
+        get: {
+          tags: ["Calls"],
+          summary: "List calls (paginated, newest first by default)",
+          description: `Staff and admin only. state=active → calls not ended yet (the Live Calls view). Page size up to ${MAX_CALL_PAGE_SIZE}.`,
+          security: doctorSecurity,
+          parameters: parametersFrom(listCallsQuerySchema, "query"),
+          responses: {
+            200: paginatedOf(callResponseSchema, "One page of calls (numbers masked)"),
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/calls/{id}": {
+        parameters: idParameters,
+        get: {
+          tags: ["Calls"],
+          summary: "One call, with its Media Stream statistics",
+          description: "Staff and admin only. Numbers masked.",
+          security: doctorSecurity,
+          responses: {
+            200: { description: "The call", content: json(successEnvelope(ref(callResponseSchema))) },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            422: errorRef("ValidationError"),
           },
         },
       },

@@ -31,6 +31,9 @@ import { SqlServerPatientRepository, SqlServerPhiAccessLogRepository } from "./m
 import { ConnectionManager } from "./modules/realtime/connection-manager.js";
 import { SqlServerRealtimeTicketStore } from "./modules/realtime/realtime-ticket.sqlserver.store.js";
 import { InMemoryRealtimeTicketStore, type RealtimeTicketStore } from "./modules/realtime/realtime-ticket.store.js";
+import { InMemoryCallRepository, type CallRepository } from "./modules/telephony/call.repository.js";
+import type { CallChangeListener } from "./modules/telephony/call.service.js";
+import { SqlServerCallRepository } from "./modules/telephony/call.sqlserver.repository.js";
 import { createDefaultWebhookHandlers, type WebhookHandlerRegistry } from "./modules/webhooks/webhook-handlers.js";
 import { createWebhookProviders, type WebhookProviderRegistry } from "./modules/webhooks/webhook-providers.js";
 import { createAuthProvider } from "./services/auth/auth-providers.js";
@@ -55,6 +58,10 @@ export interface AppDependencies {
   readonly authProvider: AuthProvider;
   /** Stays in memory with every provider (per instance); Redis is the multi-instance plan. */
   readonly rateLimitStore: RateLimitStore;
+  /** Phone calls (Twilio CallSid; From/To are PHI). */
+  readonly callRepository: CallRepository;
+  /** Told about every change of a call (step 4.3: the staff-only `calls.live` channel). */
+  readonly callEvents: CallChangeListener;
   /** Webhook event claims (SQL Server: dbo.IdempotencyKeys, shared by all instances). */
   readonly idempotencyStore: IdempotencyStore;
   readonly webhookProviders: WebhookProviderRegistry;
@@ -122,5 +129,8 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
       overrides.realtimeTicketStore ??
       (database === null ? new InMemoryRealtimeTicketStore() : new SqlServerRealtimeTicketStore(database)),
     presenceTracker: overrides.presenceTracker ?? new PresenceTracker(),
+    callRepository:
+      overrides.callRepository ?? (database === null ? new InMemoryCallRepository(patientRepository) : new SqlServerCallRepository(database)),
+    callEvents: overrides.callEvents ?? (() => undefined),
   };
 }

@@ -181,6 +181,38 @@ export interface AppointmentsTable {
   RowVersion: ColumnType<Buffer, never, never>;
 }
 
+export interface CallsTable {
+  Id: Generated<string>;
+  CallSid: string;
+  AccountSid: string;
+  /** 'inbound' | 'outbound-api' | 'outbound-dial' (CK_Calls_Direction). */
+  Direction: string;
+  /** PHI: never log; masked in responses. */
+  FromNumber: string;
+  ToNumber: string;
+  /** Twilio call status (CK_Calls_Status). */
+  Status: string;
+  PatientId: string | null;
+  /** 'none' | 'single' | 'multiple' (CK_Calls_CallerMatch). */
+  CallerMatch: string;
+  StartedAt: Date;
+  AnsweredAt: Date | null;
+  EndedAt: Date | null;
+  DurationSeconds: number | null;
+  StreamSid: string | null;
+  StreamStartedAt: Date | null;
+  StreamEndedAt: Date | null;
+  MediaFrames: ColumnType<number, number | undefined, number>;
+  /** BIGINT: tedious returns it as a string. */
+  MediaBytes: ColumnType<string, number | undefined, number>;
+  /** Lowercase hex SHA-256 of the one-time Media Stream token. */
+  StreamTokenHash: string | null;
+  StreamTokenExpiresAt: Date | null;
+  CreatedAt: Date;
+  UpdatedAt: Date;
+  RowVersion: ColumnType<Buffer, never, never>;
+}
+
 /** Every table Kysely knows about. Add a property per table as migrations create them. */
 export interface Database {
   Doctors: DoctorsTable;
@@ -195,4 +227,5 @@ export interface Database {
   DoctorWeeklyHours: DoctorWeeklyHoursTable;
   DoctorTimeOff: DoctorTimeOffTable;
   Appointments: AppointmentsTable;
+  Calls: CallsTable;
 }

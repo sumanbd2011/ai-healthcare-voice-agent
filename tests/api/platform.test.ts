@@ -137,6 +137,8 @@ describe("API docs (development)", () => {
       "/appointments",
       "/appointments/{id}",
       "/appointments/{id}/cancel",
+      "/calls",
+      "/calls/{id}",
       "/chat/rooms",
       "/chat/rooms/{id}",
       "/chat/rooms/{id}/members",
