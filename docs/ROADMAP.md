@@ -227,7 +227,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - a booking flow with a slot picker and an `Idempotency-Key` that is reused on a double-click or retry (R3);
   - reschedule (`If-Match` required; 412 → reload dialog, R1);
   - cancel, with a confirmation.
-- [ ] **3.9 Staff chat page:**
+- [x] **3.9 Staff chat page** (done: `dashboard/docs/phase-03/step-3.9.md`):
   - tickets + WebSocket, resume, typing and presence;
   - `/dev/chat` stays dev-only.
 - [ ] **3.10 Settings + polish + Phase 3 close**
