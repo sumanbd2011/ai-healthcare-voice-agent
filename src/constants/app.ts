@@ -54,6 +54,8 @@ export const TWILIO_MEDIA_PATH = `/ws/${API_VERSION}/twilio/media` as const;
  * Development placeholders for Twilio, so the simulators work with no account. Never valid in
  * production (config validation rejects them). The SID is fictional: "AC" + 32 zeros.
  */
+/** Lifetime of a browser test call's Twilio access token: enough to place one call, short if it leaks. */
+export const BROWSER_CALL_TOKEN_TTL_SECONDS = 600;
 export const DEV_TWILIO_AUTH_TOKEN = "dev-only-twilio-auth-token-not-a-real-one";
 export const DEV_TWILIO_ACCOUNT_SID = "AC00000000000000000000000000000000";
 

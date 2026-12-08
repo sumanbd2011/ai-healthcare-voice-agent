@@ -1,12 +1,13 @@
 /**
  * npm run simulate:call [-- --target http://localhost:3000] [--from +15555550123] [--to +15555550100]
- *                          [--audio path\to\file.wav] [--fast] [--dtmf 1]
+ *                          [--audio path\to\file.wav] [--fast] [--dtmf 1] [--hold] [--client name]
  *
  * Plays Twilio against a RUNNING voice-service, the whole call:
  *  1. the signed incoming-call webhook (form-urlencoded, X-Twilio-Signature over PUBLIC_BASE_URL + path);
  *  2. the Media Stream the TwiML asks for: a signed WebSocket handshake, then connected → start
  *     (with the TwiML's parameters) → μ-law 8 kHz audio in 20 ms frames (real time unless --fast) → stop;
  *  3. the final status callback (completed + CallDuration).
+ * --client name plays a BROWSER call instead (Voice JS SDK → TwiML App): From = "client:name", no To.
  * --hold keeps the call live after the audio until Enter is pressed (or stdin closes): time to watch
  * it on the dashboard's Live calls page (the dashboard E2E tests use it the same way).
  * It uses the same TWILIO_* / PUBLIC_BASE_URL settings as the server (.env; development placeholders
@@ -45,15 +46,25 @@ const { values } = parseArgs({
     fast: { type: "boolean", default: false },
     dtmf: { type: "string" },
     hold: { type: "boolean", default: false },
+    client: { type: "string" },
   },
 });
 
 const audio = readTelephoneWav(await readFile(values.audio ?? CALLER_AUDIO_FIXTURE));
 const twilio = new TwilioWebhookSimulator({ targetBaseUrl: values.target, publicBaseUrl: config.telephony.publicBaseUrl, accountSid, authToken });
-const call = { callSid: fakeSid("CA"), from: values.from, to: values.to };
+const call =
+  values.client === undefined
+    ? { callSid: fakeSid("CA"), from: values.from, to: values.to }
+    : { callSid: fakeSid("CA"), from: `client:${values.client}`, to: "" };
 
 console.log(`Simulated call ${call.callSid} from ${maskPhone(call.from)} → ${values.target} (signed for ${config.telephony.publicBaseUrl})`);
-const answer = await twilio.incomingCall(call, `${TWILIO_WEBHOOK_PATH}/voice`);
+const answer =
+  values.client === undefined
+    ? await twilio.incomingCall(call, `${TWILIO_WEBHOOK_PATH}/voice`)
+    : await twilio.post(
+        `${TWILIO_WEBHOOK_PATH}/voice`,
+        twilio.browserCallParams(call.callSid, values.client, config.telephony.voiceSdk?.twimlAppSid ?? fakeSid("AP")),
+      );
 console.log(`POST /voice → ${answer.status}`);
 if (answer.status !== 200) {
   console.log(answer.body);

@@ -20,6 +20,7 @@ import { PatientService } from "../modules/patients/patient.service.js";
 import { createRealtimeTicketRouter } from "../modules/realtime/realtime-ticket.routes.js";
 import { createRealtimeDiagnosticsRouter } from "../modules/realtime/realtime.diagnostics.routes.js";
 import { createCallService } from "../modules/telephony/call-service.factory.js";
+import { createBrowserCallRouter } from "../modules/telephony/browser-call/browser-call.routes.js";
 import { createCallRouter } from "../modules/telephony/call.routes.js";
 import { createReadinessService } from "../services/readiness.service.js";
 import { createHealthRouter } from "./health.routes.js";
@@ -84,6 +85,8 @@ export function createApiRouter(
   if (!appConfig.isProduction) {
     apiRouter.use("/diagnostics/realtime", createRealtimeDiagnosticsRouter(deps.connectionManager, appConfig));
     apiRouter.use("/diagnostics", diagnosticsRouter);
+    // The dashboard's "Test call" button (Twilio Voice JS SDK): a test tool, never in production.
+    apiRouter.use("/telephony/browser-calls", createBrowserCallRouter(appConfig.telephony, authenticate));
   }
 
   return apiRouter;

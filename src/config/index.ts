@@ -117,6 +117,8 @@ function loadClinicTimeZone(env: EnvReader): string {
 }
 
 const TWILIO_ACCOUNT_SID_PATTERN = /^AC[0-9a-f]{32}$/;
+const TWILIO_API_KEY_SID_PATTERN = /^SK[0-9a-fA-F]{32}$/;
+const TWILIO_TWIML_APP_SID_PATTERN = /^AP[0-9a-fA-F]{32}$/;
 
 /**
  * Twilio: TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN (both or neither) and PUBLIC_BASE_URL.
@@ -147,7 +149,34 @@ function loadTelephonyConfig(env: EnvReader, isProduction: boolean, port: number
     publicBaseUrl,
     twilio,
     maxMediaStreams: env.integer("TWILIO_MEDIA_MAX_STREAMS", { defaultValue: 20, min: 1, max: 1000 }),
+    voiceSdk: loadVoiceSdkConfig(env, accountSid !== undefined && authToken !== null),
   });
+}
+
+/**
+ * Browser test calls (Twilio Voice JS SDK): TWILIO_API_KEY_SID + TWILIO_API_KEY_SECRET +
+ * TWILIO_TWIML_APP_SID, all three or none, and only with a real TWILIO_ACCOUNT_SID (a token for
+ * the development placeholder account would be useless).
+ */
+function loadVoiceSdkConfig(env: EnvReader, hasRealTwilioAccount: boolean) {
+  const apiKeySid = env.optionalString("TWILIO_API_KEY_SID");
+  const apiKeySecret = env.optionalSecret("TWILIO_API_KEY_SECRET", { minLength: 16 });
+  const twimlAppSid = env.optionalString("TWILIO_TWIML_APP_SID");
+  const given = [apiKeySid !== undefined, apiKeySecret !== null, twimlAppSid !== undefined];
+  if (given.every((isSet) => !isSet)) return null;
+  if (!given.every(Boolean)) {
+    env.addIssue("Set TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET and TWILIO_TWIML_APP_SID together (or none)");
+  }
+  if (apiKeySid !== undefined && !TWILIO_API_KEY_SID_PATTERN.test(apiKeySid)) {
+    env.addIssue('TWILIO_API_KEY_SID must be "SK" followed by 32 hex characters (Twilio Console → API keys)');
+  }
+  if (twimlAppSid !== undefined && !TWILIO_TWIML_APP_SID_PATTERN.test(twimlAppSid)) {
+    env.addIssue('TWILIO_TWIML_APP_SID must be "AP" followed by 32 hex characters (Twilio Console → TwiML Apps)');
+  }
+  if (!hasRealTwilioAccount) {
+    env.addIssue("Browser test calls (TWILIO_API_KEY_*) need TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN as well");
+  }
+  return apiKeySid !== undefined && apiKeySecret !== null && twimlAppSid !== undefined ? Object.freeze({ apiKeySid, apiKeySecret, twimlAppSid }) : null;
 }
 
 /** SQL Server identifiers we accept for database names: no brackets, quotes or spaces. */
@@ -278,6 +307,8 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
             ? "development placeholder (simulators only)"
             : "configured",
       maxMediaStreams: appConfig.telephony.maxMediaStreams,
+      // Never the API key secret: only whether browser test calls are set up.
+      browserTestCalls: appConfig.telephony.voiceSdk === null ? "disabled" : "configured",
     },
     database: getLoggableDatabaseConfig(appConfig.database),
   };

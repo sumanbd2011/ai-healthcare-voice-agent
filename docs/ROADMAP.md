@@ -271,7 +271,13 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 - [x] **4.4 UI:** (done: `dashboard/docs/phase-04/step-4.4.md`)
   - a Live Calls page: active calls, caller masked, duration, status;
   - Call History: filters and a detail shell.
-- [ ] **4.5 Live test via ngrok [USER ACTION: place a call]** (steps and the Bangladesh calling comparison: `docs/USER-ACTIONS.md`), then the Phase 4 close: review, summary, tag, **STOP**.
+- [x] **4.5 Live test via ngrok [USER ACTION: place a call]** (steps and the Bangladesh calling comparison: `docs/USER-ACTIONS.md`): done by you with option B (Twilio calls your verified mobile); notes go into the Phase 4 summary.
+- [ ] **4.6 Browser test calls (option C)** (your request after 4.5; built: `docs/phase-04/step-4.6.md`; **[USER ACTION]** API Key + TwiML App in `docs/USER-ACTIONS.md`). The default way to test calls in Phases 5–7.
+  - A dev-only, staff/admin-only "Test call" button on the dashboard's Live calls page: Twilio Voice JS SDK, browser microphone + headset.
+  - The SDK calls a **TwiML App** whose Voice URL is our signed `/telephony/twilio/voice` webhook: the same incoming-call flow and Media Stream as a phone call.
+  - Short-lived (10 min), outgoing-only access tokens from `POST /telephony/browser-calls/token` (staff/admin, dev only, `no-store`, pseudonymous identity); `TWILIO_API_KEY_SID` / `TWILIO_API_KEY_SECRET` / `TWILIO_TWIML_APP_SID` in `.env`.
+  - Nothing new through ngrok: the token endpoint is localhost-only (tunnel guard), the SDK talks to Twilio, and Twilio calls the webhook that was already public.
+- [ ] **4.7 Phase 4 close:** live-test notes, independent review, `docs/phase-04/summary.md` (+ quiz), tag `phase-4-complete`, **STOP**.
 
 ## Phase 5: Speech-to-Text
 

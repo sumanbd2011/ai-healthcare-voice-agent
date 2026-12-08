@@ -55,6 +55,19 @@ export interface TwilioConfig {
   readonly authToken: string;
 }
 
+/**
+ * Browser test calls (Twilio Voice JS SDK, development only): an API key signs short-lived access
+ * tokens; the TwiML App routes the browser's call to our voice webhook.
+ */
+export interface VoiceSdkConfig {
+  /** "SK" + 32 hex. */
+  readonly apiKeySid: string;
+  /** Signs the access tokens (HS256). Never logged or returned. */
+  readonly apiKeySecret: string;
+  /** "AP" + 32 hex: the TwiML App whose Voice URL is our /telephony/twilio/voice webhook. */
+  readonly twimlAppSid: string;
+}
+
 export interface TelephonyConfig {
   /**
    * The public origin Twilio calls (PUBLIC_BASE_URL), e.g. https://clinic-dev.ngrok-free.app.
@@ -66,6 +79,8 @@ export interface TelephonyConfig {
   readonly twilio: TwilioConfig | null;
   /** Simultaneous Media Streams per instance (one per live call). Further upgrades get 503. */
   readonly maxMediaStreams: number;
+  /** null = browser test calls are off (POST /telephony/browser-calls/token answers 503). */
+  readonly voiceSdk: VoiceSdkConfig | null;
 }
 
 /** Connection settings for SQL Server (only present when DATA_PROVIDER=sqlserver). */

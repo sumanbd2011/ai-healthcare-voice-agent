@@ -7,7 +7,86 @@ When a step in `docs/ROADMAP.md` is blocked, the instructions appear here, and w
 
 ## Pending
 
-### Phase 4.0 + 4.5: Twilio + ngrok, then one real test call
+### Phase 4.6: browser test calls (option C): an API Key and a TwiML App
+
+The code is built and tested without Twilio (`docs/phase-04/step-4.6.md`). To make a real call from
+the browser you create two things in the Twilio Console and put three values in `.env`. It reuses
+everything from 4.0/4.5 below: the upgraded account, ngrok and `PUBLIC_BASE_URL`. **No phone number
+is needed for these calls**, and none of your phone numbers is involved.
+
+**Price:** a browser call is billed as a Twilio *Voice SDK / client* call, not as a phone call.
+Check the current rate yourself on <https://www.twilio.com/en-us/voice/pricing/us> (the client /
+SDK row) before you start. None is written here on purpose.
+
+#### 1. A Standard API Key (signs the browser's access tokens)
+
+1. Twilio Console → **Account** (top right) → **API keys & tokens** → **Create API key**.
+2. Friendly name: e.g. `voice-agent-dev-browser-calls`. Region: leave **United States (US1)**.
+   Key type: **Standard** (not Main, not Restricted).
+3. Twilio shows the key's **SID** (`SK…`) and its **Secret** **once**. Put both straight into
+   `voice-service/.env` (step 3). Do not paste them anywhere else. If you lose the secret, delete
+   the key and create a new one.
+
+#### 2. A TwiML App (where a browser call goes)
+
+1. Twilio Console → **Phone Numbers → Manage → TwiML apps** (or type "TwiML Apps" in the Console
+   search) → **Create new TwiML App**.
+2. Friendly name: e.g. `voice-agent-dev`.
+3. **Voice Configuration**:
+
+   | Field | Value |
+   |---|---|
+   | Request URL | `https://<your ngrok dev domain>/api/v1/telephony/twilio/voice`, **HTTP POST** |
+   | Status Callback URL | `https://<your ngrok dev domain>/api/v1/telephony/twilio/status` (POST) |
+
+   These are the SAME two URLs as your phone number in 4.5: a browser call follows exactly the
+   path of a phone call (signed webhook → `<Connect><Stream>` → Media Stream).
+4. Save, then copy the app's **SID** (`AP…`).
+
+#### 3. `.env` keys in voice-service (names only: you type the values)
+
+| Key | Value |
+|---|---|
+| `TWILIO_API_KEY_SID` | the API key's SID (`SK…`, step 1) |
+| `TWILIO_API_KEY_SECRET` | the API key's secret (step 1; a secret, never printed) |
+| `TWILIO_TWIML_APP_SID` | the TwiML App's SID (`AP…`, step 2) |
+
+Set all three or none. They work only together with `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN`
+(already in your `.env` from 4.5); otherwise the server refuses to start and says which one is
+wrong. Restart `npm run dev`: the startup config log shows `browserTestCalls: "configured"`.
+
+#### 4. Try it
+
+1. Terminal 1: `cd voice-service; npm run dev`. Terminal 2: `ngrok http 3000` (Twilio must reach
+   the webhook). Terminal 3: `cd dashboard; npm run dev`.
+2. Plug in a **headset** (through laptop speakers the agent would later hear itself).
+3. <http://localhost:5173> → **Receptionist** → **Calls** → **Test call** → **Start call**. Allow
+   the microphone when the browser asks. Use the dashboard on `localhost` (the browser allows the
+   microphone there; the ngrok host serves no dashboard: tunnel guard).
+4. Expected:
+   - the dialog says *Calling the voice agent…*, then *Connected. Speak now.* with a timer;
+   - **Live calls** shows a row **Browser test call** / *No patient (test call)*, *In progress*;
+   - you hear silence (the voice agent arrives in Phase 5/6). Try **Mute**, then **Hang up**;
+   - the call moves to **History** as *Completed*; its detail page shows the audio seconds received;
+   - the voice-service log shows `Browser test call token issued` with a `test_…` identity
+     (never your user ID or the token), and the call with `client:***`.
+5. Stop ngrok.
+
+If the dialog says *Twilio refused the access token*: the key's region is not US1, the secret was
+copied wrongly, or the App SID belongs to another account. *Could not use your microphone*: allow
+it in the browser's site settings (the padlock/site icon next to the address).
+
+**Report back** with:
+1. the **one line about 4.5** that your last message left as a placeholder
+   (`<one line: what worked / any problem>`): what worked, and anything unexpected;
+2. "4.6 done" (or what went wrong) after one browser test call.
+
+**Never paste the SIDs, the secret, the token or phone numbers into chat.** Then I will finish
+Phase 4: live-test notes, the independent review, the summary with the quiz, and the tag.
+
+## Reference
+
+### Phase 4.0 + 4.5: Twilio + ngrok, then one real test call (done by you with option B)
 
 Everything in Phase 4 so far (4.1–4.4) runs and is tested **without** Twilio. Local simulators
 send signed webhooks and a signed Media Stream with synthetic audio. Only the last step, **4.5**,
@@ -102,9 +181,9 @@ yourself:
 |---|---|---|---|
 | What you pay per minute | your operator's **international** rate to the US + Twilio's **inbound** rate for the number | Twilio's **outbound** rate to **Bangladesh mobile** (receiving is normally free for you; check your plan) | Twilio's **Voice SDK / client** rate only (no phone network) |
 | Where to check | your operator's site (Grameenphone / Robi / Banglalink / Teletalk) + <https://www.twilio.com/en-us/voice/pricing/us> | <https://www.twilio.com/en-us/voice/pricing/bd> | <https://www.twilio.com/en-us/voice/pricing/us> (client / SDK row) |
-| Also needed | the bought number | the bought number; Console → **Voice → Settings → Geo permissions**: allow **Bangladesh** (I could not confirm the default: check it) | an API key + secret, a **TwiML App** whose Voice URL is our `/voice` webhook, an access-token endpoint and a small browser page: **not built yet** (would be a small dev-only step) |
+| Also needed | the bought number | the bought number; Console → **Voice → Settings → Geo permissions**: allow **Bangladesh** (I could not confirm the default: check it) | an API key + secret and a **TwiML App** whose Voice URL is our `/voice` webhook (the token endpoint and the dashboard button are built in 4.6: see "Phase 4.6" above) |
 | What it tests | the real path: a caller dials the clinic (`Direction=inbound`) | the same webhook + Media Stream, but `Direction=outbound-api` and `From` = the Twilio number (caller lookup shows "Not a known number") | the same webhook + stream, `From=client:<name>` |
-| Notes | international routes sometimes drop or change the caller ID | no international call from your phone | cheapest-looking, but needs code first |
+| Notes | international routes sometimes drop or change the caller ID | no international call from your phone | built in 4.6; the default for Phases 5–7 |
 
 **My recommendation:** use **B** for the first live test (no code, no international call from your
 phone), if the Bangladesh outbound rate is acceptable. Then do **A** once, to prove a real inbound
@@ -148,5 +227,6 @@ the tag.
 
 ## Done
 
+- Phase 4.0 + 4.5: upgraded Twilio account, number, ngrok, `.env`; one live call with option B (Twilio called your verified mobile). Details: to be written into the Phase 4 summary from your report.
 - Week 2 Day 1: enabled TCP/IP on port 1433 for SQL Server Express, and added the `DB_*` settings to `.env`.
 - Roadmap start: `DB_HOST=localhost` in `.env`. A host must not contain `\INSTANCE`; the port selects the instance.

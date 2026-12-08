@@ -22,7 +22,8 @@ export const twilioVoiceParamsSchema = z.looseObject({
   CallStatus: z.enum(TWILIO_CALL_STATUSES),
   Direction: z.enum(TWILIO_DIRECTIONS),
   From: partySchema,
-  To: partySchema,
+  // A browser call (Voice JS SDK → our TwiML App) may arrive without "To"; a phone call always has it.
+  To: partySchema.default(""),
 });
 export type TwilioVoiceParams = z.output<typeof twilioVoiceParamsSchema>;
 

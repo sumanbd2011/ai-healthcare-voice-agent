@@ -4,7 +4,7 @@ import { twilioSignature } from "../twilio-signature.js";
 import type { TwilioCallStatus } from "../twilio.schemas.js";
 
 /** A fictional Twilio SID: prefix + 32 lowercase hex characters (CallSid "CA…", StreamSid "MZ…"). */
-export function fakeSid(prefix: "CA" | "MZ" | "AC"): string {
+export function fakeSid(prefix: "CA" | "MZ" | "AC" | "AP"): string {
   return `${prefix}${randomBytes(16).toString("hex")}`;
 }
 
@@ -79,6 +79,23 @@ export class TwilioWebhookSimulator {
       FromCountry: "US",
       To: call.to,
       ToCountry: "US",
+    };
+  }
+
+  /**
+   * The voice webhook for a BROWSER call: the Voice JS SDK calls our TwiML App, and Twilio asks
+   * the App's Voice URL (our /voice) with From = "client:<identity>" and no "To".
+   */
+  browserCallParams(callSid: string, identity: string, applicationSid: string): Record<string, string> {
+    return {
+      AccountSid: this.options.accountSid,
+      ApiVersion: "2010-04-01",
+      ApplicationSid: applicationSid,
+      CallSid: callSid,
+      CallStatus: "ringing",
+      Caller: `client:${identity}`,
+      Direction: "inbound",
+      From: `client:${identity}`,
     };
   }
 

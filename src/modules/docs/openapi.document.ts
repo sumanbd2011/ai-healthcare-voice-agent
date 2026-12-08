@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { API_PREFIX, AUTH_MODES, REALTIME_PATH } from "../../constants/app.js";
+import { API_PREFIX, AUTH_MODES, BROWSER_CALL_TOKEN_TTL_SECONDS, REALTIME_PATH } from "../../constants/app.js";
 import { ERROR_CODES } from "../../constants/error-codes.js";
 import type { AppConfig } from "../../interfaces/app-config.interface.js";
 import { ROLES } from "../../interfaces/auth.interface.js";
@@ -1036,6 +1036,40 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
             403: errorRef("Forbidden"),
             404: errorRef("NotFound"),
             422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/telephony/browser-calls/token": {
+        post: {
+          tags: ["Telephony"],
+          summary: "DEVELOPMENT ONLY: a Twilio Voice access token for a browser test call",
+          description: [
+            "Staff and admin only; not mounted in production (404). For the dashboard's \"Test call\" button (Twilio Voice JS SDK).",
+            `The token (HS256 JWT, ${BROWSER_CALL_TOKEN_TTL_SECONDS} s) allows ONE thing: an outgoing call to our TwiML App, which Twilio`,
+            "routes to POST /telephony/twilio/voice like a phone call. The identity is a pseudonym (`test_…`), never the user ID.",
+            "503 when TWILIO_API_KEY_SID / TWILIO_API_KEY_SECRET / TWILIO_TWIML_APP_SID are not set. Cache-Control: no-store.",
+          ].join("\n"),
+          security: doctorSecurity,
+          responses: {
+            200: {
+              description: "Token issued",
+              content: json(
+                successEnvelope({
+                  type: "object",
+                  required: ["token", "identity", "expiresAt", "ttlSeconds"],
+                  properties: {
+                    token: { type: "string", description: "Twilio access token (JWT). Give it to the Voice SDK only; never store or log it." },
+                    identity: { type: "string", pattern: "^test_[0-9a-f]{20}$" },
+                    expiresAt: { type: "string", format: "date-time" },
+                    ttlSeconds: { type: "integer", example: BROWSER_CALL_TOKEN_TTL_SECONDS },
+                  },
+                }),
+              ),
+            },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            429: errorRef("TooManyRequests"),
+            503: errorRef("ServiceUnavailable"),
           },
         },
       },
