@@ -7,7 +7,15 @@ When a step in `docs/ROADMAP.md` is blocked, the instructions appear here, and w
 
 ## Pending
 
-### Phase 4.6: browser test calls (option C): an API Key and a TwiML App
+Nothing right now. The next stop is **5.6: all local installs at once** (Ollama, the speech-to-text
+engine, Piper); its exact steps will appear here when Phase 5 reaches it.
+
+## Deferred (needs paid accounts → `docs/ROADMAP.md` Phase 9)
+
+You decided on 2026-12-08 to subscribe to Twilio and the other paid providers later. Everything
+below is kept, unchanged, so that Phase 9 can run all live tests in one session.
+
+### Phase 4.6: browser test calls (option C): an API Key and a TwiML App (→ Phase 9.2)
 
 The code is built and tested without Twilio (`docs/phase-04/step-4.6.md`). To make a real call from
 the browser you create two things in the Twilio Console and put three values in `.env`. It reuses
@@ -76,17 +84,9 @@ If the dialog says *Twilio refused the access token*: the key's region is not US
 copied wrongly, or the App SID belongs to another account. *Could not use your microphone*: allow
 it in the browser's site settings (the padlock/site icon next to the address).
 
-**Report back** with:
-1. the **one line about 4.5** that your last message left as a placeholder
-   (`<one line: what worked / any problem>`): what worked, and anything unexpected;
-2. "4.6 done" (or what went wrong) after one browser test call.
+**Never paste the SIDs, the secret, the token or phone numbers into chat.**
 
-**Never paste the SIDs, the secret, the token or phone numbers into chat.** Then I will finish
-Phase 4: live-test notes, the independent review, the summary with the quiz, and the tag.
-
-## Reference
-
-### Phase 4.0 + 4.5: Twilio + ngrok, then one real test call (done by you with option B)
+### Phase 4.0 + 4.5: Twilio + ngrok, then one real test call (→ Phase 9.1; not yet run)
 
 Everything in Phase 4 so far (4.1–4.4) runs and is tested **without** Twilio. Local simulators
 send signed webhooks and a signed Media Stream with synthetic audio. Only the last step, **4.5**,
@@ -220,13 +220,11 @@ hang up.
    - the voice-service log shows the call and stream with `***1234` numbers only.
 5. Stop ngrok.
 
-**Report back** with "4.5 done", which option you used, and anything unexpected, such as a 401/403
-in the voice-service log or the trial sentence. **Never paste the SID, token or full phone numbers
-into chat.** Then I will finish Phase 4: live-test notes, the independent review, the summary and
-the tag.
+**Report back** (in the Phase 9 session) with which option you used and anything unexpected, such
+as a 401/403 in the voice-service log or the trial sentence. **Never paste the SID, token or full
+phone numbers into chat.**
 
 ## Done
 
-- Phase 4.0 + 4.5: upgraded Twilio account, number, ngrok, `.env`; one live call with option B (Twilio called your verified mobile). Details: to be written into the Phase 4 summary from your report.
 - Week 2 Day 1: enabled TCP/IP on port 1433 for SQL Server Express, and added the `DB_*` settings to `.env`.
 - Roadmap start: `DB_HOST=localhost` in `.env`. A host must not contain `\INSTANCE`; the port selects the instance.

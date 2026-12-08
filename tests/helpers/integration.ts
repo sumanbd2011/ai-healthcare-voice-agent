@@ -1,10 +1,23 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
+
+import dotenv from "dotenv";
 
 /** What the integration suite needs. Without these it SKIPS (a fresh clone has no database). */
 const REQUIRED_VARIABLES = ["DB_HOST", "DB_USER", "DB_PASSWORD", "TEST_DB_NAME"] as const;
 
-// Importing the config module loads .env into process.env (dotenv), so read it afterwards.
+/**
+ * The test preload (hermetic-env.ts) stops the app's config from reading .env. The integration
+ * suite needs exactly one thing from it: where the test database is. Real environment variables win.
+ */
+const DATABASE_VARIABLE = /^(DB_[A-Z_]+|TEST_DB_NAME)$/;
+if (existsSync(".env")) {
+  for (const [name, value] of Object.entries(dotenv.parse(readFileSync(".env")))) {
+    if (DATABASE_VARIABLE.test(name) && process.env[name] === undefined) process.env[name] = value;
+  }
+}
+
 const { loadConfig } = await import("../../src/config/index.js");
 
 const missing = REQUIRED_VARIABLES.filter((name) => (process.env[name] ?? "").trim() === "");
@@ -16,7 +29,7 @@ export const integrationSkip: false | string =
 if (integrationSkip) console.log(`# ${integrationSkip}`);
 
 /**
- * Environment for an integration test: the developer's .env, forced to NODE_ENV=test
+ * Environment for an integration test: the database settings from .env, forced to NODE_ENV=test
  * (so the config reads TEST_DB_NAME, never DB_NAME) and DATA_PROVIDER=sqlserver.
  */
 export function integrationEnv(overrides: Record<string, string> = {}): Record<string, string | undefined> {

@@ -41,6 +41,26 @@ function raw(origin: string, path: string, { method = "GET", headers = {}, body 
   });
 }
 
+/** A bare WebSocket upgrade request (any path spelling): the status the server answers with, 101 if accepted. */
+function rawUpgrade(origin: string, path: string, headers: Record<string, string>): Promise<RawResponse> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(`${origin}${path}`, {
+      headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", ...headers },
+    });
+    req.on("response", (res) => {
+      let text = "";
+      res.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: text }));
+    });
+    req.on("upgrade", (_res, socket) => {
+      socket.destroy();
+      resolve({ status: 101, body: "" });
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 const THROUGH_TUNNEL = { Host: PUBLIC_HOST, "X-Forwarded-For": "203.0.113.7", "X-Forwarded-Proto": "https" };
 
 function voiceForm(callSid: string): { body: string; signature: string } {
@@ -159,6 +179,26 @@ describe("tunnel guard: through the public host only Twilio's webhooks and Media
     media.sendStart();
     media.sendStop();
     assert.deepEqual(await media.closed, { code: 1000, reason: "Stream stopped" });
+  });
+
+  it("WebSocket path spellings: dot segments, encoded dots and backslashes are normalized the same way by the guard and the router", async () => {
+    // Each spelling means /ws/v1/realtime once normalized (WHATWG URL rules): refused through the tunnel.
+    for (const path of ["/ws/v1/twilio/media/../../realtime", "/ws/v1/twilio/media/%2e%2e/%2E%2E/realtime", "/ws/v1/twilio/media\\..\\..\\realtime", "/ws/v1/twilio/media/./../../realtime"]) {
+      const answer = await rawUpgrade(server.origin, path, { ...STAFF, ...THROUGH_TUNNEL });
+      assert.equal(answer.status, 404, path);
+      assert.equal((JSON.parse(answer.body) as { error: { code: string } }).error.code, "ROUTE_NOT_FOUND", path);
+    }
+    // Control: from this machine the same spelling opens the realtime endpoint, so the 404s above
+    // come from the guard (it normalized the path), not from an unknown path.
+    assert.equal((await rawUpgrade(server.origin, "/ws/v1/twilio/media/%2e%2e/%2E%2E/realtime", STAFF)).status, 101);
+    // A spelling that means the Media Streams path reaches Media Streams, which still demands
+    // Twilio's signature: 401, never the realtime endpoint.
+    for (const path of ["/ws/v1/realtime/../twilio/media", "/ws/v1/realtime/%2e%2e/twilio/media"]) {
+      const answer = await rawUpgrade(server.origin, path, THROUGH_TUNNEL);
+      assert.equal(answer.status, 401, path);
+    }
+    // An encoded slash is not a separator: an unknown path.
+    assert.equal((await rawUpgrade(server.origin, "/ws/v1/twilio/media%2f..%2f..%2frealtime", THROUGH_TUNNEL)).status, 404);
   });
 });
 

@@ -40,7 +40,7 @@ const issues = (env: Record<string, string>): string[] => {
 
 interface DecodedToken {
   header: Record<string, unknown>;
-  payload: { jti: string; iss: string; sub: string; iat: number; nbf: number; exp: number; grants: { identity: string; voice: Record<string, unknown> } };
+  payload: { jti: string; iss: string; sub: string; iat: number; exp: number; grants: { identity: string; voice: Record<string, unknown> } };
   signatureValid: boolean;
 }
 
@@ -86,7 +86,6 @@ describe("browser test calls: the access token", () => {
       iss: API_KEY_SID,
       sub: ACCOUNT_SID,
       iat: 1_900_000_000,
-      nbf: 1_900_000_000,
       exp: 1_900_000_600,
       grants: { identity: "test_abc", voice: { outgoing: { application_sid: TWIML_APP_SID } } },
     });
@@ -131,7 +130,8 @@ describe("browser test calls: POST /api/v1/telephony/browser-calls/token", () =>
       const { payload, signatureValid } = decode(jwt);
       assert.equal(signatureValid, true);
       assert.equal(payload.grants.identity, identity);
-      assert.equal(payload.exp - payload.nbf, 600);
+      assert.equal(payload.exp - payload.iat, 600);
+      assert.equal("nbf" in payload, false, "no not-before: clock skew must not refuse a fresh token");
       assert.equal(new Date(payload.exp * 1000).toISOString(), expiresAt);
     }
     assert.equal((await token(server.origin, as("dev-doctor-1", "doctor"))).status, 403);

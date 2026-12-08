@@ -19,6 +19,18 @@ import type { TwilioStatusParams, TwilioVoiceParams } from "./twilio.schemas.js"
 /** How long the TwiML's one-time stream token is valid: Twilio connects within a second or two. */
 export const STREAM_TOKEN_TTL_MS = 2 * 60_000;
 
+/**
+ * A call that never got its Media Stream (the stream token lives 2 minutes) and is still "ringing"
+ * after this long will never start: only Twilio's final status callback would end it, and that
+ * callback can be lost (server down, tunnel closed).
+ */
+export const STALE_UNANSWERED_CALL_MS = 10 * 60_000;
+/**
+ * Twilio ends a call at its time limit: 4 hours by default (TimeLimit = 14400 s). An answered call
+ * still "active" well after that lost its end (e.g. the process crashed mid-call).
+ */
+export const STALE_ANSWERED_CALL_MS = (4 * 60 + 15) * 60_000;
+
 const E164 = /^\+[1-9]\d{7,14}$/;
 
 /** Called after every change of a call (the live-calls channel, step 4.3). Must not throw. */
@@ -152,6 +164,36 @@ export class CallService implements TwilioWebhookHandlers {
     await this.calls.applyStatus(callSid, { status: "completed", at });
     const call = await this.calls.findByCallSid(callSid);
     if (call !== undefined) this.notify(call);
+  }
+
+  /**
+   * Maintenance (MaintenanceService task "stale-calls"): ends at most `limit` calls that can no
+   * longer be live, so ghost calls do not stay on Live calls for ever. Never started → "failed";
+   * answered but past Twilio's time limit → "completed". Through the same forward-only state
+   * machine as every other update (a real end that arrives first wins), and broadcast like one.
+   * Returns how many calls it ended.
+   */
+  async endStaleCalls(limit: number): Promise<number> {
+    const now = this.now();
+    const page = await this.calls.findPage({
+      state: "active",
+      startedTo: new Date(now.getTime() - STALE_UNANSWERED_CALL_MS).toISOString(),
+      sortOrder: "asc",
+      page: 1,
+      pageSize: limit,
+    });
+    const answeredCutoff = now.getTime() - STALE_ANSWERED_CALL_MS;
+    let ended = 0;
+    for (const call of page.items) {
+      const neverStarted = call.answeredAt === null;
+      if (!neverStarted && Date.parse(call.startedAt) >= answeredCutoff) continue;
+      const result = await this.calls.applyStatus(call.callSid, { status: neverStarted ? "failed" : "completed", at: now.toISOString() });
+      if (result?.changed !== true) continue;
+      ended += 1;
+      logger.warn("Ended a stale call (its end was never reported)", { callId: call.id, callSid: call.callSid, status: result.call.status });
+      this.notify(result.call);
+    }
+    return ended;
   }
 
   async list(query: ListCallsQueryDto): Promise<{ items: CallResponseDto[]; pagination: PaginationMeta }> {

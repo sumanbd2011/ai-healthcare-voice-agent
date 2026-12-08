@@ -8,6 +8,7 @@ import { waitForDatabase } from "./infrastructure/database/database-startup.js";
 import { createPublicHostPolicy } from "./middleware/public-host-guard.middleware.js";
 import { seedDoctors } from "./modules/doctors/doctor.seed.js";
 import { createAppMessageRouter } from "./realtime-router.js";
+import { createCallService } from "./modules/telephony/call-service.factory.js";
 import { MaintenanceService } from "./services/maintenance.service.js";
 import { logger } from "./utils/logger.js";
 import { createWebSocketEndpoints } from "./websocket-endpoints.js";
@@ -74,10 +75,13 @@ const server = app.listen(port, host, (error?: Error) => {
   }
 });
 
-// Deletes expired tickets and idempotency keys in small batches (every minute, in the background).
+// Deletes expired tickets and idempotency keys in small batches, and ends calls whose end was never
+// reported (every minute, in the background).
+const staleCalls = createCallService(config, deps);
 const maintenance = new MaintenanceService([
   { name: "realtime-tickets", store: deps.realtimeTicketStore },
   { name: "idempotency-keys", store: deps.idempotencyStore },
+  { name: "stale-calls", store: { deleteExpired: (limit) => staleCalls.endStaleCalls(limit) } },
 ]);
 maintenance.start();
 

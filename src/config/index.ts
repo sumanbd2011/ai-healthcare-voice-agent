@@ -13,8 +13,14 @@ import {
 import type { AppConfig, DatabaseConfig, SqlServerConfig, TelephonyConfig } from "../interfaces/app-config.interface.js";
 import { EnvReader, type EnvSource } from "./env-reader.js";
 
+/**
+ * Set by the test preload (tests/helpers/hermetic-env.ts): tests must give the same result on every
+ * machine, whatever a developer's .env holds. Integration tests take only DB_* / TEST_DB_NAME from it.
+ */
+export const IGNORE_DOTENV_VARIABLE = "VOICE_SERVICE_IGNORE_DOTENV";
+
 // Loads .env into process.env. Variables already set in the real environment win.
-dotenv.config({ quiet: true });
+if (process.env[IGNORE_DOTENV_VARIABLE] !== "true") dotenv.config({ quiet: true });
 
 const DEFAULT_DEV_CORS_ORIGINS = ["http://localhost:5173"];
 

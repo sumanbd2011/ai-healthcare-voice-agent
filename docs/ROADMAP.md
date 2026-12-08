@@ -1,6 +1,6 @@
 # ROADMAP: from Week 2 Day 2 to a production AI receptionist + clinic dashboard
 
-**Legend:** `[ ]` todo · `[x]` done · **[USER ACTION]** you must do it.
+**Legend:** `[ ]` todo · `[x]` done · **[USER ACTION]** you must do it · **[DEFERRED — needs paid …]** kept, run later in Phase 9.
 **Repos:** **API** = `voice-service` (this repo) · **UI** = `dashboard` (sibling repo, `D:\Projects\ai-healthcare-voice-agent\dashboard`).
 
 - Step docs go to `docs/phase-XX/step-X.Y.md` in the repo that owns the code.
@@ -15,6 +15,13 @@
   - screenshots at 1440, 1024 and 390 px.
 
 **Cross-cutting rule:** every external provider sits behind an interface with a **simulated implementation**. That covers telephony, STT, LLM, TTS, identity and cache. The whole pipeline, and the dashboard's live views, must run and be tested with no paid service.
+
+**No paid accounts for now (your instruction, 2026-12-08).** Every STT, LLM and TTS provider gets three implementations behind ONE interface, chosen by config (`STT_PROVIDER`, `LLM_PROVIDER`, `TTS_PROVIDER`):
+1. **simulated**: scripted, deterministic, for tests;
+2. **local** (free, on this Windows 11 machine): Ollama with a small tool-calling model (LLM), a local speech-to-text engine (choice compared and explained at 5.6), Piper or similar (TTS);
+3. **paid adapter** (Deepgram, OpenAI, ElevenLabs): built and tested against recorded/simulated API responses; its live test is added to **Phase 9**.
+
+Latency is measured and documented honestly for each. Local CPU models are slower than paid streaming APIs: the pipeline is designed for the real-time target (p50 < 1.5 s, p95 < 2.5 s, 7.5), never bent around local slowness. All local installs are ONE [USER ACTION] stop (5.6). Every live test that needs a paid account is collected in **Phase 9** (end of this file).
 
 How each step is executed (workflow, stop conditions, phase close): see `CLAUDE.md` → "Execution Workflow".
 
@@ -244,9 +251,9 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 
 ## Phase 4: Twilio telephony
 
-**Simulator-first (your instruction at the Phase 4 start):** 4.1–4.4 are built and tested against a local Twilio webhook simulator and a Media Streams simulator, with no account. Every Twilio/ngrok [USER ACTION] (4.0 + 4.5) is collected ONCE in `docs/USER-ACTIONS.md` after 4.4 passes.
+**Simulator-first (your instruction at the Phase 4 start):** 4.1–4.4 and 4.6 are built and tested against a local Twilio webhook simulator and a Media Streams simulator, with no account. **2026-12-08:** you will subscribe to Twilio later, so every live Twilio test is **[DEFERRED — needs paid Twilio]** and collected in Phase 9 (9.1, 9.2). Phase 4 closes on simulator evidence.
 
-- [ ] **4.0 [USER ACTION]** (collected with 4.5, after the simulated steps; **exact steps: `docs/USER-ACTIONS.md`**) You need:
+- [ ] **4.0 [USER ACTION] [DEFERRED — needs paid Twilio]** (→ Phase 9.1; **exact steps: `docs/USER-ACTIONS.md` → Deferred**) You need:
   - a Twilio account, **upgraded**: Twilio's trial blocks `<Stream>` (and `<Dial><Number>`), so a trial cannot run our `<Connect><Stream>` answer;
   - a voice-capable phone number (a US local number is the simplest);
   - an ngrok account, its authtoken, ngrok installed, and the free fixed dev domain;
@@ -271,34 +278,44 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 - [x] **4.4 UI:** (done: `dashboard/docs/phase-04/step-4.4.md`)
   - a Live Calls page: active calls, caller masked, duration, status;
   - Call History: filters and a detail shell.
-- [x] **4.5 Live test via ngrok [USER ACTION: place a call]** (steps and the Bangladesh calling comparison: `docs/USER-ACTIONS.md`): done by you with option B (Twilio calls your verified mobile); notes go into the Phase 4 summary.
-- [ ] **4.6 Browser test calls (option C)** (your request after 4.5; built: `docs/phase-04/step-4.6.md`; **[USER ACTION]** API Key + TwiML App in `docs/USER-ACTIONS.md`). The default way to test calls in Phases 5–7.
+- [ ] **4.5 Live test via ngrok [USER ACTION: place a call] [DEFERRED — needs paid Twilio]** (→ Phase 9.1; steps and the Bangladesh calling comparison: `docs/USER-ACTIONS.md` → Deferred). Not yet run.
+- [x] **4.6 Browser test calls (option C)** (code done: `docs/phase-04/step-4.6.md`)
+  - [ ] **Live Twilio part [DEFERRED — needs paid Twilio]** (→ Phase 9.2): API Key + TwiML App + one real browser call. Until then, 5.1's local voice test is the default way to test calls.
   - A dev-only, staff/admin-only "Test call" button on the dashboard's Live calls page: Twilio Voice JS SDK, browser microphone + headset.
   - The SDK calls a **TwiML App** whose Voice URL is our signed `/telephony/twilio/voice` webhook: the same incoming-call flow and Media Stream as a phone call.
   - Short-lived (10 min), outgoing-only access tokens from `POST /telephony/browser-calls/token` (staff/admin, dev only, `no-store`, pseudonymous identity); `TWILIO_API_KEY_SID` / `TWILIO_API_KEY_SECRET` / `TWILIO_TWIML_APP_SID` in `.env`.
   - Nothing new through ngrok: the token endpoint is localhost-only (tunnel guard), the SDK talks to Twilio, and Twilio calls the webhook that was already public.
-- [ ] **4.7 Phase 4 close:** live-test notes, independent review, `docs/phase-04/summary.md` (+ quiz), tag `phase-4-complete`, **STOP**.
+- [x] **4.7 Phase 4 close (simulator evidence only)** (done: `docs/phase-04/summary.md`): live-test notes say "not yet run" (→ Phase 9), independent review + fixes, summary (+ quiz), tag `phase-4-complete`. Then Phase 5 (your instruction: continue).
 
 ## Phase 5: Speech-to-Text
 
-- [ ] **5.0 [USER ACTION]** A Deepgram account and API key.
-  - **Decision D9:** call languages.
-- [ ] **5.1 STT interface + simulated STT:** scripted interim and final transcripts with timings, plus endpointing events.
-- [ ] **5.2 Deepgram streaming adapter**
-  - μ-law 8 kHz, interim results, endpointing, keep-alive.
-  - Reconnection with buffered audio and backoff.
-  - An optional live test that runs only when a key is set.
-- [ ] **5.3 Transcript persistence**
+- [x] **5.0 Decision D9:** English now; a per-provider language setting so Bangla can be added later (decided 2026-12-08).
+- [ ] **5.1 Local voice test without Twilio** (UI + API; replaces the deferred Twilio browser call as the default way to test calls)
+  - A dev-only, staff/admin-only dashboard button that captures the browser microphone (headset recommended in the UI), converts it to **8 kHz μ-law, 20 ms frames**, and sends **Twilio-shaped Media Stream events** (`connected`, `start`, `media`, `mark`, `stop`) over our own WebSocket into the same call pipeline.
+  - It plays the agent's outbound audio (`media` + `mark` / `clear` from the server) back in the browser. Until there is an agent, a dev echo handler sends the caller's audio back, to prove the outbound path.
+  - After the transport layer it uses **exactly the same code path** as a real Twilio call: the same call record, one-time stream token, `MediaStreamSession`, `MediaStreamHandler` hook and `calls.live` updates.
+  - Not reachable through the ngrok host (tunnel guard), absent from production (server: not mounted; dashboard: not bundled), tested as such.
+- [ ] **5.2 STT interface + simulated STT** (`STT_PROVIDER=simulated`): scripted interim and final transcripts with timings, plus endpointing events; fed by the `MediaStreamHandler` hook.
+- [ ] **5.3 Deepgram streaming adapter** (`STT_PROVIDER=deepgram`), tested against recorded/simulated Deepgram responses (no key):
+  - μ-law 8 kHz, interim results, endpointing, keep-alive;
+  - reconnection with buffered audio and backoff;
+  - its live test → Phase 9.3.
+- [ ] **5.4 Transcript persistence**
   - Final segments are stored per call with a sequence number.
   - Interim segments are broadcast only, as droppable messages.
   - Transcripts are PHI: redaction and a retention setting (decision D11).
-- [ ] **5.4 UI:** a live transcript panel in call detail: speaker labels, and auto-scroll that pauses when you scroll up. Then the Phase 5 close.
+- [ ] **5.5 UI:** a live transcript panel in call detail: speaker labels, and auto-scroll that pauses when you scroll up.
+- [ ] **5.6 [USER ACTION] ALL local installs, one stop** (for Phases 5–7, exact steps in `docs/USER-ACTIONS.md`). Your machine: Windows 11, 24 GB RAM, **CPU only**, SQL Server capped at 4 GB; **all local models together under ~8 GB RAM**.
+  - LLM: Ollama + a **3–4B, 4-bit** model with reliable tool calling (exact tag verified in the Ollama library); optionally a 7–8B model for quality comparison only.
+  - STT: **faster-whisper or whisper.cpp**, `base` or `small` in **int8**: compared on accuracy for 8 kHz phone audio, CPU latency and Windows setup effort, then one is picked. **VAD** cuts utterances (local Whisper is not natively streaming).
+  - TTS: **Piper** with one English voice.
+  - Each download with its size, disk space, RAM/CPU expectations and exact Windows install commands.
+- [ ] **5.7 Local STT adapter** (`STT_PROVIDER=local`) behind the same interface; measured latency (honest numbers on this machine) next to the simulated and (later) Deepgram figures. Then the Phase 5 close.
 
 ## Phase 6: LLM conversation
 
-- [ ] **6.0 [USER ACTION]** An OpenAI API key and a billing limit.
-  - **Decision D10:** the model.
-- [ ] **6.1 LLM interface + simulated LLM:**
+- [ ] **6.0 Decision D10:** the models: local = the Ollama model installed at 5.6; paid = chosen in Phase 9 by measuring latency and price.
+- [ ] **6.1 LLM interface + simulated LLM** (`LLM_PROVIDER=simulated`):
   - scripted replies and tool calls;
   - conversation state;
   - a versioned receptionist system prompt.
@@ -313,27 +330,28 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - emergency escalation (Bangladesh: 999) and human handoff;
   - limits on tokens, cost, turns and time per call;
   - tool calls are logged without PHI.
-- [ ] **6.4 OpenAI streaming adapter + evaluation harness:**
-  - golden conversation tests run against the simulated LLM;
-  - an optional live evaluation runs only when a key is set.
-- [ ] **6.5 UI:** a conversation log with tool calls and handoff alerts. Then the Phase 6 close.
+- [ ] **6.4 Local LLM adapter: Ollama** (`LLM_PROVIDER=ollama`): streaming chat + tool calls; measured latency (time to first token, tokens/s) on this machine.
+- [ ] **6.5 OpenAI streaming adapter + evaluation harness** (`LLM_PROVIDER=openai`), tested against recorded/simulated OpenAI responses:
+  - golden conversation tests run against the simulated LLM and (optionally) Ollama;
+  - the live evaluation → Phase 9.4.
+- [ ] **6.6 UI:** a conversation log with tool calls and handoff alerts. Then the Phase 6 close.
 
 ## Phase 7: Text-to-Speech + full real-time pipeline
 
-- [ ] **7.0 [USER ACTION]** An ElevenLabs API key and a chosen voice.
-- [ ] **7.1 TTS interface + simulated TTS,** plus audio utilities (PCM16 ↔ μ-law, resampling to 8 kHz) with tests.
-- [ ] **7.2 ElevenLabs streaming adapter:** sentence chunking from the LLM stream, and μ-law 8 kHz output where the provider supports it.
-- [ ] **7.3 Pipeline orchestrator**
-  - STT → LLM → TTS → Twilio frames and marks.
+- [ ] **7.1 TTS interface + simulated TTS** (`TTS_PROVIDER=simulated`), plus audio utilities (PCM16 ↔ μ-law, resampling to 8 kHz) with tests.
+- [ ] **7.2 Local TTS adapter: Piper** (or the engine chosen at 5.6; `TTS_PROVIDER=piper`): sentence chunking, PCM → μ-law 8 kHz; measured time to first audio.
+- [ ] **7.3 ElevenLabs streaming adapter** (`TTS_PROVIDER=elevenlabs`), tested against recorded/simulated responses: sentence chunking from the LLM stream, μ-law 8 kHz output where the provider supports it; the live test → Phase 9.5.
+- [ ] **7.4 Pipeline orchestrator**
+  - STT → LLM → TTS → Twilio frames and marks (the same frames reach the 5.1 browser test).
   - Barge-in: clear the audio when the caller speaks.
   - Cancellation through AbortSignal (the Week 1 Day 3 utilities).
   - Provider fallbacks: "please hold", or a backup provider.
-- [ ] **7.4 Latency budget + measurement**
+- [ ] **7.5 Latency budget + measurement**
   - A per-turn timeline, from end of speech to first audio byte.
-  - Targets: p50 < 1.5 s, p95 < 2.5 s.
-  - Metrics stored per turn.
+  - Targets: p50 < 1.5 s, p95 < 2.5 s (designed for these; local CPU numbers are reported as they are, not used to loosen them).
+  - Metrics stored per turn, labelled with the provider combination.
   - A load test with simulated providers.
-- [ ] **7.5 UI:** latency and call-quality analytics. Then the Phase 7 close.
+- [ ] **7.6 UI:** latency and call-quality analytics. Then the Phase 7 close.
 
 ## Phase 8: Production readiness
 
@@ -393,9 +411,50 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 | D6 | Double-booking strategy | **Resolved (2.6):** fixed slot grid + filtered unique index + transaction with a per-doctor row lock | The database enforces it; simple and fast. The trade-offs are documented | 2.6 |
 | D7 | Time/zone library | **Resolved (2.5):** built-in `Temporal` (Node 26 ships it); no Luxon | DST-correct, no hand-written date math | 2.5 |
 | D8 | Where step docs live | In the repo that owns the code; ROADMAP and USER-ACTIONS stay here | Docs version together with their code | 3.1 |
-| D9 | Call languages | English first; Bangla after checking provider support | Provider support for Bangla varies | 5.0 |
-| D10 | LLM model | Chosen at 6.0 by measuring latency and price | Models and prices change fast | 6.0 |
+| D9 | Call languages | **Decided (2026-12-08): English now.** Every STT/LLM/TTS provider takes a language setting (BCP 47, e.g. `en`, later `bn`) and declares which languages it supports, so Bangla can be added per provider later | Provider support for Bangla varies | 5.2 |
+| D10 | LLM model | **Local (now):** the small tool-calling Ollama model installed at 5.6. **Paid (Phase 9.4):** chosen by measuring latency and price | Free now; models and prices change fast | 5.6 / 9.4 |
 | D11 | Audio recording | Don't store call audio; store transcripts with a retention setting | Less PHI kept, less risk | 5.3 |
 | D12 | Hosting | Azure Container Apps + Static Web Apps + Azure SQL + Redis | You use Azure; Container Apps supports WebSockets | 8.0 |
 | D13 | Identity provider | Microsoft Entra ID | Fits Azure; managed identities; MFA | 8.0 |
 | D14 | Load-test tool | k6 (a separate binary, not an npm dependency) | Handles WebSockets; scriptable | 8.8 |
+
+---
+
+## Phase 9: Deferred live verification
+
+Every live test that needs a **paid account**, collected so you can run them all in ONE session after
+subscribing. Each later phase adds its entries here. The code for each is built and tested earlier
+against simulators and recorded responses; this phase only proves it against the real service.
+(Phase 8.7's Azure deployment also needs a paid subscription; it stays in Phase 8.)
+
+**Before you start (once):**
+1. Put every key below into `voice-service/.env` yourself (names only here; never paste values into chat).
+2. `cd voice-service; npm run typecheck; npm test` → all green before spending money.
+3. Use fictional data only; stop ngrok and any running call right after each test.
+4. Check each provider's current prices on its own pricing page on the day (none are written here).
+
+- [ ] **9.1 Twilio phone call** (deferred from 4.0 + 4.5)
+  1. Twilio account, **upgraded** (the trial blocks `<Stream>`), a voice number, ngrok with its free fixed domain: `docs/USER-ACTIONS.md` → Deferred → "Twilio + ngrok", sections 1–5.
+  2. `.env`: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `PUBLIC_BASE_URL=https://<ngrok domain>`, `TRUST_PROXY_HOPS=1`.
+  3. Terminal 1 `cd voice-service; npm run dev` · Terminal 2 `ngrok http 3000` · Terminal 3 `cd dashboard; npm run dev`.
+  4. Guard check: `curl.exe -i https://<ngrok domain>/api/v1/health` → **404**; `curl.exe -i http://localhost:3000/api/v1/health` → 200.
+  5. Place the call: option A (dial the Twilio number) or B (Twilio calls your verified mobile, PowerShell command in USER-ACTIONS section 6).
+  6. Expect: Live calls shows the masked caller, *In progress*; after hang-up History shows *Completed* with audio seconds; the log has only `***1234` numbers.
+- [ ] **9.2 Twilio browser call** (deferred live part of 4.6)
+  1. Needs 9.1's account + ngrok. Create a Standard API Key (US1) and a TwiML App (Voice URL = `https://<ngrok domain>/api/v1/telephony/twilio/voice`, status URL `/status`): `docs/USER-ACTIONS.md` → Deferred → "Phase 4.6".
+  2. `.env`: `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID`; restart → config log `browserTestCalls: "configured"`.
+  3. Dashboard (localhost:5173) → Receptionist → Calls → **Test call** → Start call, with a headset.
+  4. Expect: *Connected* + timer; Live calls row **Browser test call**; Mute and Hang up work; History *Completed*; log shows a `test_…` identity, never a token.
+- [ ] **9.3 Deepgram live STT** (adapter: 5.3; exact steps finalized when 5.3 is built)
+  1. Deepgram account + API key → `.env`: `DEEPGRAM_API_KEY`, `STT_PROVIDER=deepgram`.
+  2. Run the optional live test (command added in 5.3; it skips without a key).
+  3. Make a 5.1 local voice test call: the transcript panel shows interim + final text; compare the measured latency with the local engine (5.7).
+- [ ] **9.4 OpenAI live LLM** (adapter: 6.5; exact steps finalized when 6.5 is built)
+  1. OpenAI API key + a **billing limit** → `.env`: `OPENAI_API_KEY`, `LLM_PROVIDER=openai`; choose the model (decision D10) by measured latency and price.
+  2. Run the live evaluation harness (command added in 6.5).
+  3. A 5.1 voice test call through the whole pipeline; compare time to first token with Ollama (6.4).
+- [ ] **9.5 ElevenLabs live TTS** (adapter: 7.3; exact steps finalized when 7.3 is built)
+  1. ElevenLabs API key + a chosen voice → `.env`: `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `TTS_PROVIDER=elevenlabs`.
+  2. Run the optional live test (command added in 7.3).
+  3. A 5.1 voice test call: compare time to first audio with Piper (7.2).
+- [ ] **9.6 Full paid pipeline on a real phone call:** `STT_PROVIDER=deepgram`, `LLM_PROVIDER=openai`, `TTS_PROVIDER=elevenlabs`, a 9.1 phone call; record the p50/p95 turn latency against the 7.5 targets.

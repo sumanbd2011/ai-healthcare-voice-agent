@@ -1,7 +1,11 @@
 # Step 4.6: Browser test calls (Twilio Voice JS SDK, "option C")
 
-After the first live call (4.5, option B), you asked for a cheaper, simpler way to test calls for
-Phases 5–7: talk to the voice agent **from the browser**, with a headset, instead of a phone. This
+> **Status (2026-12-08):** the code is done and tested with simulators. The live Twilio part (API
+> Key, TwiML App, one real browser call) is **deferred until you subscribe to Twilio**: ROADMAP
+> Phase 9.2. Until then, step 5.1's local voice test (no Twilio) is the default way to test calls.
+
+Before closing Phase 4 you asked for a cheaper, simpler way to test calls for Phases 5–7: talk to
+the voice agent **from the browser**, with a headset, instead of a phone. This
 step adds a development-only **Test call** button on the dashboard's Live calls page. The call goes
 through Twilio exactly like a phone call: same signed webhook, same `<Connect><Stream>`, same Media
 Stream, same Live calls row and call history.

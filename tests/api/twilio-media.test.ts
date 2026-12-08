@@ -42,6 +42,7 @@ let webhooks: InstanceType<typeof TwilioWebhookSimulator>;
 async function startServer(env: Record<string, string> = {}, media: Parameters<typeof startRealtimeTestServer>[0] = {}) {
   return startRealtimeTestServer({
     env: { ...TWILIO_ENV, ...env },
+    ...(media.overrides === undefined ? {} : { overrides: media.overrides }),
     media: { handlerFactory: (session) => handlerFactory?.(session), ...media.media },
   });
 }
@@ -429,6 +430,49 @@ describe("calls.live is for staff and admins", () => {
       const error = await client.next("error");
       assert.equal(error.payload.code, "FORBIDDEN");
       await client.dispose();
+    }
+  });
+});
+
+describe("Media Streams: the socket closes while start is still attaching", () => {
+  it("the end is recorded after the attach finishes (once): the call is not left in progress", async () => {
+    const { InMemoryCallRepository } = await import("../../src/modules/telephony/call.repository.js");
+    const { InMemoryPatientRepository } = await import("../../src/modules/patients/patient.repository.js");
+    let release: () => void = () => undefined;
+    let entered: () => void = () => undefined;
+    const attachEntered = new Promise<void>((resolve) => (entered = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    /** The database is slow at the worst moment: consuming the stream token waits for the test. */
+    class SlowAttachCalls extends InMemoryCallRepository {
+      override async consumeStreamToken(callSid: string, tokenHash: string, now: string) {
+        entered();
+        await gate;
+        return super.consumeStreamToken(callSid, tokenHash, now);
+      }
+    }
+    const slow = await startServer({}, { overrides: { callRepository: new SlowAttachCalls(new InMemoryPatientRepository()) } });
+    try {
+      const placed = await placeCall(slow);
+      const sim = await openStream(placed, {}, slow);
+      sim.sendConnected();
+      sim.sendStart();
+      await attachEntered;
+      await sim.close(); // the caller is gone before the server has accepted the stream
+      release();
+
+      const live = await liveCalls(slow);
+      let call = await slow.deps.callRepository.findByCallSid(placed.call.callSid);
+      while (call?.status !== "completed") {
+        await callUpdate(live, placed.call.callSid, () => true);
+        call = await slow.deps.callRepository.findByCallSid(placed.call.callSid);
+      }
+      assert.equal(call.streamSid, sim.streamSid, "the stream was attached, then ended");
+      assert.notEqual(call.endedAt, null);
+      assert.equal(call.mediaFrames, 0);
+      live.socket.close();
+    } finally {
+      release();
+      await slow.close();
     }
   });
 });

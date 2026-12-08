@@ -8,8 +8,11 @@ import type { VoiceSdkConfig } from "../../../interfaces/app-config.interface.js
  * here with node:crypto instead of adding the whole `twilio` package.
  *
  *   header  { typ: "JWT", alg: "HS256", cty: "twilio-fpa;v=1" }
- *   payload { jti: "<SK…>-<now>", iss: "<SK…>", sub: "<AC…>", iat, nbf, exp,
+ *   payload { jti: "<SK…>-<now>", iss: "<SK…>", sub: "<AC…>", iat, exp,
  *             grants: { identity, voice: { outgoing: { application_sid: "<AP…>" } } } }
+ *
+ * No `nbf` (twilio-node adds one only when asked): if this machine's clock runs a little ahead of
+ * Twilio's, a fresh token would otherwise be refused as "not yet valid".
  *
  * OUTGOING only: the browser can place a call to our TwiML App and nothing else (no incoming,
  * no other app). https://www.twilio.com/docs/iam/access-tokens
@@ -38,7 +41,6 @@ export function createVoiceAccessToken({ accountSid, voiceSdk, identity, ttlSeco
     iss: voiceSdk.apiKeySid,
     sub: accountSid,
     iat: nowSeconds,
-    nbf: nowSeconds,
     exp: nowSeconds + ttlSeconds,
     grants: { identity, voice: { outgoing: { application_sid: voiceSdk.twimlAppSid } } },
   };
