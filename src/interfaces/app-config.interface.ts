@@ -1,4 +1,5 @@
 import type { AuthMode, Environment, LogLevel } from "../constants/app.js";
+import type { SttProviderName } from "../modules/speech/stt/stt.constants.js";
 
 export interface ServerConfig {
   readonly host: string;
@@ -117,6 +118,17 @@ export type DatabaseConfig =
   | { readonly provider: "sqlserver"; readonly sqlServer: SqlServerConfig };
 
 /** Fully validated application configuration. Built once at startup and frozen. */
+export interface SttConfig {
+  /** STT_PROVIDER: "none" (production default) or "simulated" (development/test default; refused in production). */
+  readonly provider: SttProviderName;
+  /** STT_LANGUAGE (BCP 47, default "en", decision D9): must be one the provider supports. */
+  readonly language: string;
+}
+
+export interface SpeechConfig {
+  readonly stt: SttConfig;
+}
+
 export interface AppConfig {
   readonly appName: string;
   readonly env: Environment;
@@ -131,5 +143,6 @@ export interface AppConfig {
   readonly realtime: RealtimeConfig;
   readonly clinic: ClinicConfig;
   readonly telephony: TelephonyConfig;
+  readonly speech: SpeechConfig;
   readonly database: DatabaseConfig;
 }

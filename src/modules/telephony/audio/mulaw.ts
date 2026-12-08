@@ -44,6 +44,17 @@ export function decodeMulaw(bytes: Uint8Array): Int16Array {
   return out;
 }
 
+/** Loudness of a μ-law frame: the RMS of its 16-bit linear samples (0 for an empty frame). */
+export function mulawRms(bytes: Uint8Array): number {
+  if (bytes.length === 0) return 0;
+  let sum = 0;
+  for (const byte of bytes) {
+    const sample = decodeMulawSample(byte);
+    sum += sample * sample;
+  }
+  return Math.sqrt(sum / bytes.length);
+}
+
 /** Splits μ-law audio into 20 ms frames (the last one may be shorter). */
 export function toFrames(audio: Uint8Array, frameBytes = MULAW_FRAME_BYTES): Buffer[] {
   const frames: Buffer[] = [];

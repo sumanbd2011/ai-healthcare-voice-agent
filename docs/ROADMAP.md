@@ -295,7 +295,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - It plays the agent's outbound audio (`media` + `mark` / `clear` from the server) back in the browser. Until there is an agent, a dev echo handler sends the caller's audio back, to prove the outbound path.
   - After the transport layer it uses **exactly the same code path** as a real Twilio call: the same call record, one-time stream token, `MediaStreamSession`, `MediaStreamHandler` hook and `calls.live` updates.
   - Not reachable through the ngrok host (tunnel guard), absent from production (server: not mounted; dashboard: not bundled), tested as such.
-- [ ] **5.2 STT interface + simulated STT** (`STT_PROVIDER=simulated`): scripted interim and final transcripts with timings, plus endpointing events; fed by the `MediaStreamHandler` hook.
+- [x] **5.2 STT interface + simulated STT** (`STT_PROVIDER=simulated`): scripted interim and final transcripts with timings, plus endpointing events; fed by the `MediaStreamHandler` hook. (done: `docs/phase-05/step-5.2.md`)
 - [ ] **5.3 Deepgram streaming adapter** (`STT_PROVIDER=deepgram`), tested against recorded/simulated Deepgram responses (no key):
   - μ-law 8 kHz, interim results, endpointing, keep-alive;
   - reconnection with buffered audio and backoff;

@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { after, before, describe, it } from "node:test";
+
+import { request } from "../helpers/http.js";
+import { PRODUCTION_ENV } from "../helpers/production-env.js";
+import { asUser, startRealtimeTestServer, type RealtimeTestServer } from "../helpers/realtime-server.js";
+
+const { getLoggableConfig, loadConfig } = await import("../../src/config/index.js");
+const { ConfigValidationError } = await import("../../src/config/env-reader.js");
+const { createDependencies } = await import("../../src/dependencies.js");
+const { createSimulatedSttProvider } = await import("../../src/modules/speech/stt/simulated-stt.provider.js");
+const { TwilioWebhookSimulator, fakeSid } = await import("../../src/modules/telephony/simulator/twilio-webhook-simulator.js");
+const { TwilioMediaSimulator } = await import("../../src/modules/telephony/simulator/twilio-media-simulator.js");
+const { readConnectStream } = await import("../../src/modules/telephony/simulator/twiml-reader.js");
+const { CALLER_AUDIO_FIXTURE } = await import("../../src/modules/telephony/simulator/synthetic-audio.js");
+const { readTelephoneWav } = await import("../../src/modules/telephony/audio/wav.js");
+type SttEvent = import("../../src/modules/speech/stt/stt.types.js").SttEvent;
+type SttProvider = import("../../src/modules/speech/stt/stt.types.js").SttProvider;
+
+const ACCOUNT_SID = `AC${"5".repeat(32)}`;
+const AUTH_TOKEN = "test-twilio-auth-token-stt-pipeline-0123";
+const PUBLIC_BASE_URL = "https://clinic-stt.ngrok-free.app";
+const audio = readTelephoneWav(await readFile(CALLER_AUDIO_FIXTURE));
+
+const issues = (env: Record<string, string>): string[] => {
+  try {
+    loadConfig(env);
+    return [];
+  } catch (error) {
+    if (error instanceof ConfigValidationError) return [...error.issues];
+    throw error;
+  }
+};
+
+describe("STT configuration (STT_PROVIDER, STT_LANGUAGE)", () => {
+  it("simulated by default in development and test, none in production; simulated is refused in production", () => {
+    assert.deepEqual(loadConfig({ NODE_ENV: "development" }).speech.stt, { provider: "simulated", language: "en" });
+    assert.equal(loadConfig({ NODE_ENV: "test" }).speech.stt.provider, "simulated");
+    assert.equal(loadConfig({ ...PRODUCTION_ENV }).speech.stt.provider, "none");
+    assert.ok(issues({ ...PRODUCTION_ENV, STT_PROVIDER: "simulated" }).some((issue) => issue.includes("STT_PROVIDER=simulated")));
+    assert.ok(issues({ NODE_ENV: "development", STT_PROVIDER: "deepgram" }).some((issue) => issue.includes("STT_PROVIDER")));
+  });
+
+  it("STT_LANGUAGE is a BCP 47 tag the provider supports (D9: English now)", () => {
+    assert.ok(issues({ NODE_ENV: "development", STT_LANGUAGE: "english" }).some((issue) => issue.includes("BCP 47")));
+    assert.ok(issues({ NODE_ENV: "development", STT_LANGUAGE: "bn" }).some((issue) => issue.includes('"bn" is not supported by STT_PROVIDER=simulated')));
+    assert.deepEqual(issues({ NODE_ENV: "development", STT_PROVIDER: "none", STT_LANGUAGE: "bn" }), []);
+    const loggable = getLoggableConfig(loadConfig({ NODE_ENV: "development" }));
+    assert.deepEqual(loggable["speech"], { sttProvider: "simulated", sttLanguage: "en" });
+  });
+
+  it("the composition root builds the provider from the config (none → null)", () => {
+    assert.equal(createDependencies(loadConfig({ NODE_ENV: "development" })).sttProvider?.name, "simulated");
+    assert.equal(createDependencies(loadConfig({ NODE_ENV: "development", STT_PROVIDER: "none" })).sttProvider, null);
+  });
+});
+
+/** The simulated provider, recording what reaches it and what it says, per call. */
+function recordingProvider() {
+  const calls = new Map<string, { frames: number; events: SttEvent[]; finished: boolean; language: string }>();
+  const inner = createSimulatedSttProvider();
+  const provider: SttProvider = {
+    name: "simulated",
+    languages: inner.languages,
+    open(options, onEvent) {
+      const record = { frames: 0, events: [] as SttEvent[], finished: false, language: options.language };
+      calls.set(options.callId, record);
+      const stream = inner.open(options, (event) => {
+        record.events.push(event);
+        onEvent(event);
+      });
+      return {
+        sendAudio(frame) {
+          record.frames += 1;
+          stream.sendAudio(frame);
+        },
+        async finish() {
+          await stream.finish();
+          record.finished = true;
+        },
+        close: () => {
+          stream.close();
+        },
+      };
+    },
+  };
+  return { provider, calls };
+}
+
+async function waitFor(predicate: () => boolean): Promise<void> {
+  // The stream's end is processed after the socket closes: poll briefly (bounded, no duration asserted).
+  for (let waited = 0; waited < 5000 && !predicate(); waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(predicate());
+}
+
+describe("STT on a call: the Media Stream hook feeds it, for Twilio calls and local voice tests alike", () => {
+  const recorder = recordingProvider();
+  let server: RealtimeTestServer;
+
+  before(async () => {
+    server = await startRealtimeTestServer({
+      env: { TWILIO_ACCOUNT_SID: ACCOUNT_SID, TWILIO_AUTH_TOKEN: AUTH_TOKEN, PUBLIC_BASE_URL, DEV_MEDIA_ECHO: "false" },
+      overrides: { sttProvider: recorder.provider },
+    });
+  });
+  after(() => server.close());
+
+  it("a Twilio call: every inbound frame reaches the STT stream, which ends with a final + utterance-end", async () => {
+    const hooks = new TwilioWebhookSimulator({ targetBaseUrl: server.origin, publicBaseUrl: PUBLIC_BASE_URL, accountSid: ACCOUNT_SID, authToken: AUTH_TOKEN });
+    const call = { callSid: fakeSid("CA"), from: "+15555550162", to: "+15555550100" };
+    const stream = readConnectStream((await hooks.incomingCall(call, "/api/v1/telephony/twilio/voice")).body);
+    assert.ok(stream !== null);
+    const sim = await TwilioMediaSimulator.connect({
+      targetUrl: server.mediaUrl,
+      streamUrl: stream.url,
+      accountSid: ACCOUNT_SID,
+      authToken: AUTH_TOKEN,
+      callSid: call.callSid,
+      customParameters: stream.parameters,
+    });
+    await sim.run(audio);
+    const callId = stream.parameters["callId"] ?? "";
+    await waitFor(() => recorder.calls.get(callId)?.finished === true);
+    const record = recorder.calls.get(callId);
+    assert.equal(record?.frames, 200);
+    assert.equal(record?.language, "en");
+    const types = record?.events.map((event) => event.type) ?? [];
+    assert.equal(types[0], "speech-started");
+    assert.deepEqual(types.slice(-2), ["transcript", "utterance-end"]);
+  });
+
+  it("a local voice test call: the same hook, the same STT", async () => {
+    const created = await request(`${server.api}/telephony/voice-test/calls`, { method: "POST", headers: asUser("reception-1", "staff") });
+    const call = created.body.data as { callId: string; callSid: string; accountSid: string; streamToken: string; mediaPath: string };
+    const ticket = await server.issueTicket("reception-1", "staff");
+    const sim = await TwilioMediaSimulator.connect({
+      targetUrl: `${server.origin.replace("http:", "ws:")}${call.mediaPath}?ticket=${ticket}`,
+      streamUrl: "unused",
+      accountSid: call.accountSid,
+      authToken: "unused",
+      callSid: call.callSid,
+      customParameters: { callId: call.callId, streamToken: call.streamToken },
+      signatureOverride: "",
+    });
+    await sim.run(audio);
+    await waitFor(() => recorder.calls.get(call.callId)?.finished === true);
+    assert.equal(recorder.calls.get(call.callId)?.frames, 200);
+    assert.ok(recorder.calls.get(call.callId)?.events.some((event) => event.type === "transcript" && event.isFinal));
+  });
+});

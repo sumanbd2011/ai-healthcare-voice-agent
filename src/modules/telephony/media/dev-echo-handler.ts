@@ -1,5 +1,5 @@
 import { logger } from "../../../utils/logger.js";
-import { decodeMulaw, MULAW_SAMPLE_RATE } from "../audio/mulaw.js";
+import { MULAW_SAMPLE_RATE, mulawRms } from "../audio/mulaw.js";
 import type { MediaStreamHandler, MediaStreamHandlerFactory, MediaStreamSession } from "./media-stream-session.js";
 
 /** Tuning for the echo's tiny energy detector. Times are measured in audio, not on the clock. */
@@ -28,14 +28,6 @@ export const DEFAULT_ECHO_OPTIONS: EchoOptions = {
 };
 
 const samplesIn = (ms: number) => (ms * MULAW_SAMPLE_RATE) / 1000;
-
-function rms(frame: Uint8Array): number {
-  const samples = decodeMulaw(frame);
-  if (samples.length === 0) return 0;
-  let sum = 0;
-  for (const sample of samples) sum += sample * sample;
-  return Math.sqrt(sum / samples.length);
-}
 
 type EchoState = "listening" | "recording" | "playing";
 
@@ -117,7 +109,7 @@ export function createEchoHandler(session: MediaStreamSession, options: EchoOpti
 
   return {
     onAudio(frame) {
-      const speech = rms(frame) >= options.speechThreshold;
+      const speech = mulawRms(frame) >= options.speechThreshold;
       if (state === "recording") {
         utterance.push(frame);
         utteranceSamples += frame.length;

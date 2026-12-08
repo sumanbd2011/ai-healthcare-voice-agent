@@ -9,7 +9,10 @@ import { createPublicHostPolicy, PUBLIC_UPGRADE_PATHS } from "./middleware/publi
 import type { MessageRouter } from "./modules/realtime/message-router.js";
 import { createRealtimeServer, type RealtimeServer, rejectUpgrade } from "./modules/realtime/realtime.server.js";
 import { createCallService } from "./modules/telephony/call-service.factory.js";
+import { createSttHandlerFactory } from "./modules/speech/stt/stt-media-handler.js";
+import { combineHandlerFactories } from "./modules/telephony/media/combine-handlers.js";
 import { createEchoHandlerFactory } from "./modules/telephony/media/dev-echo-handler.js";
+import type { MediaStreamHandlerFactory } from "./modules/telephony/media/media-stream-session.js";
 import { createTwilioMediaServer, type TwilioMediaServer, type TwilioMediaServerOptions } from "./modules/telephony/media/twilio-media.server.js";
 import { VOICE_TEST_MEDIA_PATH } from "./modules/telephony/voice-test/voice-test.constants.js";
 import { voiceTestUpgradeAuthorizer } from "./modules/telephony/voice-test/voice-test.upgrade.js";
@@ -44,8 +47,12 @@ export function createWebSocketEndpoints(
   const realtime = createRealtimeServer(appConfig, deps, { router });
   const twilio = appConfig.telephony.twilio;
   const calls = createCallService(appConfig, deps);
-  // Who consumes a call's audio. Until the voice agent exists, development echoes it back (DEV_MEDIA_ECHO).
-  const handlerFactory = media.handlerFactory ?? (appConfig.telephony.devMediaEcho ? createEchoHandlerFactory() : undefined);
+  // Who consumes a call's audio: speech-to-text (STT_PROVIDER) and, until the voice agent exists,
+  // the development echo (DEV_MEDIA_ECHO). Tests may replace the whole set with media.handlerFactory.
+  const consumers: MediaStreamHandlerFactory[] = [];
+  if (deps.sttProvider !== null) consumers.push(createSttHandlerFactory({ provider: deps.sttProvider, language: appConfig.speech.stt.language }));
+  if (appConfig.telephony.devMediaEcho) consumers.push(createEchoHandlerFactory());
+  const handlerFactory = media.handlerFactory ?? combineHandlerFactories(consumers);
   const shared = { ...media, calls, ...(handlerFactory === undefined ? {} : { handlerFactory }) };
   const twilioMedia = twilio === null ? null : createTwilioMediaServer(appConfig.telephony, twilio, shared);
   // The dashboard's local voice test (step 5.1, development only): the same Media Streams server

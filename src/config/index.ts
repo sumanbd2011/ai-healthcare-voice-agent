@@ -10,7 +10,8 @@ import {
   LOG_LEVELS,
   type Environment,
 } from "../constants/app.js";
-import type { AppConfig, DatabaseConfig, SqlServerConfig, TelephonyConfig } from "../interfaces/app-config.interface.js";
+import type { AppConfig, DatabaseConfig, SqlServerConfig, SttConfig, TelephonyConfig } from "../interfaces/app-config.interface.js";
+import { LANGUAGE_TAG_PATTERN, STT_PROVIDER_LANGUAGES, STT_PROVIDERS } from "../modules/speech/stt/stt.constants.js";
 import { EnvReader, type EnvSource } from "./env-reader.js";
 
 /**
@@ -91,6 +92,7 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
     }),
     clinic: Object.freeze({ timeZone: loadClinicTimeZone(env) }),
     telephony: loadTelephonyConfig(env, nodeEnv, port),
+    speech: Object.freeze({ stt: loadSttConfig(env, isProduction) }),
     database: loadDatabaseConfig(env, nodeEnv),
   };
 
@@ -187,6 +189,21 @@ function loadVoiceSdkConfig(env: EnvReader, hasRealTwilioAccount: boolean) {
   return apiKeySid !== undefined && apiKeySecret !== null && twimlAppSid !== undefined ? Object.freeze({ apiKeySid, apiKeySecret, twimlAppSid }) : null;
 }
 
+/**
+ * Speech-to-text (Phase 5): STT_PROVIDER + STT_LANGUAGE. The language must be one the provider
+ * lists (decision D9: English now; Bangla later, per provider).
+ */
+function loadSttConfig(env: EnvReader, isProduction: boolean): SttConfig {
+  const provider = env.oneOf("STT_PROVIDER", STT_PROVIDERS, isProduction ? "none" : "simulated");
+  const language = env.string("STT_LANGUAGE", "en");
+  if (!LANGUAGE_TAG_PATTERN.test(language)) {
+    env.addIssue('STT_LANGUAGE must be a BCP 47 language tag such as "en" or "bn"');
+  } else if (provider !== "none" && !STT_PROVIDER_LANGUAGES[provider].includes(language)) {
+    env.addIssue(`STT_LANGUAGE "${language}" is not supported by STT_PROVIDER=${provider} (supported: ${STT_PROVIDER_LANGUAGES[provider].join(", ")})`);
+  }
+  return Object.freeze({ provider, language });
+}
+
 /** SQL Server identifiers we accept for database names: no brackets, quotes or spaces. */
 const DATABASE_NAME_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -264,6 +281,9 @@ function applyProductionChecks(env: EnvReader, appConfig: AppConfig): void {
       env.addIssue("PUBLIC_BASE_URL is required in production when Twilio is enabled and must start with https://");
     }
   }
+  if (appConfig.speech.stt.provider === "simulated") {
+    env.addIssue("STT_PROVIDER=simulated is for development and tests; production needs a real provider or none");
+  }
   if (appConfig.telephony.devMediaEcho) {
     env.addIssue("DEV_MEDIA_ECHO is a development test tool and must not be true in production");
   }
@@ -322,6 +342,7 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
       browserTestCalls: appConfig.telephony.voiceSdk === null ? "disabled" : "configured",
       devMediaEcho: appConfig.telephony.devMediaEcho,
     },
+    speech: { sttProvider: appConfig.speech.stt.provider, sttLanguage: appConfig.speech.stt.language },
     database: getLoggableDatabaseConfig(appConfig.database),
   };
 }

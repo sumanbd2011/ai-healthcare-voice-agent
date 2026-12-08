@@ -31,6 +31,8 @@ import { SqlServerPatientRepository, SqlServerPhiAccessLogRepository } from "./m
 import { ConnectionManager } from "./modules/realtime/connection-manager.js";
 import { SqlServerRealtimeTicketStore } from "./modules/realtime/realtime-ticket.sqlserver.store.js";
 import { InMemoryRealtimeTicketStore, type RealtimeTicketStore } from "./modules/realtime/realtime-ticket.store.js";
+import { createSttProvider } from "./modules/speech/stt/stt-provider.factory.js";
+import type { SttProvider } from "./modules/speech/stt/stt.types.js";
 import { createCallEventBroadcaster } from "./modules/telephony/call-events.js";
 import { InMemoryCallRepository, type CallRepository } from "./modules/telephony/call.repository.js";
 import type { CallChangeListener } from "./modules/telephony/call.service.js";
@@ -63,6 +65,8 @@ export interface AppDependencies {
   readonly callRepository: CallRepository;
   /** Told about every change of a call. Default: broadcast on the staff-only `calls.live` channel. */
   readonly callEvents: CallChangeListener;
+  /** Speech-to-text for every call's audio (STT_PROVIDER); null = none. */
+  readonly sttProvider: SttProvider | null;
   /** Webhook event claims (SQL Server: dbo.IdempotencyKeys, shared by all instances). */
   readonly idempotencyStore: IdempotencyStore;
   readonly webhookProviders: WebhookProviderRegistry;
@@ -134,5 +138,6 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
     callRepository:
       overrides.callRepository ?? (database === null ? new InMemoryCallRepository(patientRepository) : new SqlServerCallRepository(database)),
     callEvents: overrides.callEvents ?? createCallEventBroadcaster(connectionManager),
+    sttProvider: overrides.sttProvider === undefined ? createSttProvider(appConfig.speech.stt) : overrides.sttProvider,
   };
 }
