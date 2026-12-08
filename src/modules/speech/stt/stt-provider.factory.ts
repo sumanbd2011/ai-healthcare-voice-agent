@@ -1,13 +1,18 @@
-import type { SttConfig } from "../../../interfaces/app-config.interface.js";
+import type { SpeechConfig } from "../../../interfaces/app-config.interface.js";
+import { createDeepgramSttProvider } from "./deepgram/deepgram-stt.provider.js";
 import { createSimulatedSttProvider } from "./simulated-stt.provider.js";
 import type { SttProvider } from "./stt.types.js";
 
 /** STT_PROVIDER → the provider (null = no transcription). The only place that knows the implementations. */
-export function createSttProvider(stt: SttConfig): SttProvider | null {
-  switch (stt.provider) {
+export function createSttProvider(speech: SpeechConfig): SttProvider | null {
+  switch (speech.stt.provider) {
     case "none":
       return null;
     case "simulated":
       return createSimulatedSttProvider();
+    case "deepgram":
+      // loadConfig always fills it in for this provider; checked again so a hand-built config fails loudly.
+      if (speech.deepgram === null) throw new Error("STT_PROVIDER=deepgram needs the Deepgram configuration");
+      return createDeepgramSttProvider(speech.deepgram);
   }
 }

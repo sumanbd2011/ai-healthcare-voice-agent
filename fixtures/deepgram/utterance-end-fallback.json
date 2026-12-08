@@ -1,0 +1,14 @@
+{
+  "source": "Built by hand from the message shapes documented at developers.deepgram.com (Live Audio: Results, UtteranceEnd). NOT a recording of the live API: replace with real recordings in ROADMAP Phase 9.3. Fictional speech.",
+  "description": "Background noise keeps speech_final from firing: the utterance ends with UtteranceEnd (the documented fallback). A later UtteranceEnd with last_word_end -1 means nothing left and is ignored.",
+  "messages": [
+    { "type": "SpeechStarted", "channel": [0], "timestamp": 0.2 },
+    { "type": "Results", "duration": 1.4, "start": 0.0, "is_final": true, "speech_final": false, "channel": { "alternatives": [{ "transcript": "My name is Alex Example.", "confidence": 0.9, "words": [
+      { "word": "my", "start": 0.24, "end": 0.4, "confidence": 0.9 },
+      { "word": "example", "start": 0.9, "end": 1.36, "confidence": 0.9, "punctuated_word": "Example." }
+    ] }] } },
+    { "type": "Results", "duration": 1.0, "start": 1.4, "is_final": true, "speech_final": false, "channel": { "alternatives": [{ "transcript": "", "confidence": 0, "words": [] }] } },
+    { "type": "UtteranceEnd", "channel": [0, 1], "last_word_end": 1.36 },
+    { "type": "UtteranceEnd", "channel": [0, 1], "last_word_end": -1 }
+  ]
+}

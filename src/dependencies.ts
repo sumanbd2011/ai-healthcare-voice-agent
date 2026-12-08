@@ -138,6 +138,6 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
     callRepository:
       overrides.callRepository ?? (database === null ? new InMemoryCallRepository(patientRepository) : new SqlServerCallRepository(database)),
     callEvents: overrides.callEvents ?? createCallEventBroadcaster(connectionManager),
-    sttProvider: overrides.sttProvider === undefined ? createSttProvider(appConfig.speech.stt) : overrides.sttProvider,
+    sttProvider: overrides.sttProvider === undefined ? createSttProvider(appConfig.speech) : overrides.sttProvider,
   };
 }

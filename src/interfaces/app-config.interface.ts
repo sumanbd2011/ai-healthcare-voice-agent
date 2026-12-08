@@ -125,8 +125,24 @@ export interface SttConfig {
   readonly language: string;
 }
 
+/** Deepgram streaming STT (only when STT_PROVIDER=deepgram). */
+export interface DeepgramConfig {
+  /** DEEPGRAM_API_KEY: sent only in the Authorization header; never logged or returned. */
+  readonly apiKey: string;
+  /** DEEPGRAM_MODEL (default nova-3). */
+  readonly model: string;
+  /** DEEPGRAM_LISTEN_URL (default wss://api.deepgram.com/v1/listen; ws:// only outside production, for the fake server in tests). */
+  readonly listenUrl: string;
+  /** DEEPGRAM_ENDPOINTING_MS: quiet that ends an utterance (Deepgram `endpointing`, default 300). */
+  readonly endpointingMs: number;
+  /** DEEPGRAM_UTTERANCE_END_MS: the fallback end of utterance from word timings (`utterance_end_ms`, 1000–5000, default 1000). */
+  readonly utteranceEndMs: number;
+}
+
 export interface SpeechConfig {
   readonly stt: SttConfig;
+  /** null unless STT_PROVIDER=deepgram. */
+  readonly deepgram: DeepgramConfig | null;
 }
 
 export interface AppConfig {

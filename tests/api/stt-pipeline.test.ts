@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, describe, it } from "node:test";
 
+import { captureOutput } from "../helpers/capture-output.js";
+import { startFakeDeepgram } from "../helpers/fake-deepgram.js";
 import { request } from "../helpers/http.js";
 import { PRODUCTION_ENV } from "../helpers/production-env.js";
 import { asUser, startRealtimeTestServer, type RealtimeTestServer } from "../helpers/realtime-server.js";
@@ -39,7 +41,35 @@ describe("STT configuration (STT_PROVIDER, STT_LANGUAGE)", () => {
     assert.equal(loadConfig({ NODE_ENV: "test" }).speech.stt.provider, "simulated");
     assert.equal(loadConfig({ ...PRODUCTION_ENV }).speech.stt.provider, "none");
     assert.ok(issues({ ...PRODUCTION_ENV, STT_PROVIDER: "simulated" }).some((issue) => issue.includes("STT_PROVIDER=simulated")));
-    assert.ok(issues({ NODE_ENV: "development", STT_PROVIDER: "deepgram" }).some((issue) => issue.includes("STT_PROVIDER")));
+  });
+
+  it("STT_PROVIDER=deepgram needs DEEPGRAM_API_KEY; the key is never loggable; production needs wss://", () => {
+    const deepgram = { NODE_ENV: "development", STT_PROVIDER: "deepgram" };
+    assert.ok(issues(deepgram).some((issue) => issue.includes("DEEPGRAM_API_KEY is required")));
+    assert.ok(issues({ ...deepgram, DEEPGRAM_API_KEY: "too-short" }).some((issue) => issue.includes("DEEPGRAM_API_KEY")));
+    const key = "dg-test-key-0123456789abcdef0123";
+    const loaded = loadConfig({ ...deepgram, DEEPGRAM_API_KEY: key });
+    assert.deepEqual(loaded.speech.deepgram, {
+      apiKey: key,
+      model: "nova-3",
+      listenUrl: "wss://api.deepgram.com/v1/listen",
+      endpointingMs: 300,
+      utteranceEndMs: 1000,
+    });
+    const loggable = JSON.stringify(getLoggableConfig(loaded));
+    assert.ok(!loggable.includes(key));
+    assert.ok(loggable.includes('"deepgram":{"model":"nova-3","host":"api.deepgram.com"}'));
+    assert.equal(loadConfig({ NODE_ENV: "development" }).speech.deepgram, null);
+
+    assert.ok(issues({ ...deepgram, DEEPGRAM_API_KEY: key, DEEPGRAM_UTTERANCE_END_MS: "500" }).some((issue) => issue.includes("DEEPGRAM_UTTERANCE_END_MS")));
+    assert.ok(issues({ ...deepgram, DEEPGRAM_API_KEY: key, DEEPGRAM_MODEL: "Nova 3" }).some((issue) => issue.includes("DEEPGRAM_MODEL")));
+    assert.ok(issues({ ...deepgram, DEEPGRAM_API_KEY: key, DEEPGRAM_LISTEN_URL: "https://api.deepgram.com/v1/listen" }).some((issue) => issue.includes("DEEPGRAM_LISTEN_URL")));
+    assert.ok(issues({ ...deepgram, DEEPGRAM_API_KEY: key, DEEPGRAM_LISTEN_URL: "wss://api.deepgram.com/v1/listen?model=x" }).some((issue) => issue.includes("DEEPGRAM_LISTEN_URL")));
+    assert.deepEqual(issues({ ...deepgram, DEEPGRAM_API_KEY: key, DEEPGRAM_LISTEN_URL: "ws://127.0.0.1:9/v1/listen" }), []);
+    const production = { ...PRODUCTION_ENV, STT_PROVIDER: "deepgram", DEEPGRAM_API_KEY: key };
+    assert.deepEqual(issues(production), []);
+    assert.ok(issues({ ...production, DEEPGRAM_LISTEN_URL: "ws://127.0.0.1:9/v1/listen" }).some((issue) => issue.includes("DEEPGRAM_LISTEN_URL")));
+    assert.equal(createDependencies(loaded).sttProvider?.name, "deepgram");
   });
 
   it("STT_LANGUAGE is a BCP 47 tag the provider supports (D9: English now)", () => {
@@ -147,5 +177,72 @@ describe("STT on a call: the Media Stream hook feeds it, for Twilio calls and lo
     await waitFor(() => recorder.calls.get(call.callId)?.finished === true);
     assert.equal(recorder.calls.get(call.callId)?.frames, 200);
     assert.ok(recorder.calls.get(call.callId)?.events.some((event) => event.type === "transcript" && event.isFinal));
+  });
+});
+
+describe("STT_PROVIDER=deepgram on a call (fake Deepgram server, no account)", () => {
+  it("the call's audio reaches Deepgram byte for byte; its results count; the call end sends CloseStream; no key or text in the logs", async () => {
+    const deepgram = await startFakeDeepgram();
+    const key = "dg-pipeline-key-0123456789abcdef";
+    let server: RealtimeTestServer | undefined;
+    try {
+      const output = await captureOutput(async (captured) => {
+        server = await startRealtimeTestServer({
+          env: {
+            TWILIO_ACCOUNT_SID: ACCOUNT_SID,
+            TWILIO_AUTH_TOKEN: AUTH_TOKEN,
+            PUBLIC_BASE_URL,
+            DEV_MEDIA_ECHO: "false",
+            STT_PROVIDER: "deepgram",
+            DEEPGRAM_API_KEY: key,
+            DEEPGRAM_LISTEN_URL: deepgram.url,
+            LOG_LEVEL: "debug",
+          },
+        });
+        const provider = server.deps.sttProvider;
+        assert.equal(provider?.name, "deepgram");
+        const hooks = new TwilioWebhookSimulator({ targetBaseUrl: server.origin, publicBaseUrl: PUBLIC_BASE_URL, accountSid: ACCOUNT_SID, authToken: AUTH_TOKEN });
+        const call = { callSid: fakeSid("CA"), from: "+15555550163", to: "+15555550100" };
+        const stream = readConnectStream((await hooks.incomingCall(call, "/api/v1/telephony/twilio/voice")).body);
+        assert.ok(stream !== null);
+        const sim = await TwilioMediaSimulator.connect({
+          targetUrl: server.mediaUrl,
+          streamUrl: stream.url,
+          accountSid: ACCOUNT_SID,
+          authToken: AUTH_TOKEN,
+          callSid: call.callSid,
+          customParameters: stream.parameters,
+        });
+        sim.sendConnected();
+        sim.sendStart(); // the STT stream (and its Deepgram connection) opens at "start"
+        const connection = await deepgram.connection(1);
+        assert.equal(connection.authorization, `Token ${key}`);
+        assert.equal(connection.query.get("language"), "en");
+        connection.send({ type: "SpeechStarted", timestamp: 0.3 });
+        connection.send({
+          type: "Results",
+          start: 0,
+          duration: 1.2,
+          is_final: true,
+          speech_final: true,
+          channel: { alternatives: [{ transcript: "Fixture words.", confidence: 0.9, words: [{ word: "fixture", start: 0.3, end: 1, confidence: 0.9 }] }] },
+        });
+        await sim.playAudio(audio);
+        sim.sendStop();
+        await waitFor(() => connection.controls.some((control) => control.type === "CloseStream"));
+        assert.deepEqual(connection.audio(), audio);
+        assert.equal(await connection.closed, 1000);
+        // The "finished" line is logged once finish() has resolved: wait for it inside the capture.
+        await waitFor(() => captured().includes("Speech-to-text finished"));
+        await sim.close();
+      });
+      assert.ok(!output.includes(key), "the Deepgram key never reaches the logs");
+      assert.ok(!output.includes("Fixture words"), "transcript text never reaches the logs");
+      const finished = output.split(/\r?\n/).find((line) => line.includes("Speech-to-text finished"));
+      assert.ok(finished?.includes('"provider":"deepgram"') && finished.includes('"utterances":1') && finished.includes('"finals":1'), finished);
+    } finally {
+      await server?.close();
+      await deepgram.close();
+    }
   });
 });

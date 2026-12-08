@@ -296,7 +296,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - After the transport layer it uses **exactly the same code path** as a real Twilio call: the same call record, one-time stream token, `MediaStreamSession`, `MediaStreamHandler` hook and `calls.live` updates.
   - Not reachable through the ngrok host (tunnel guard), absent from production (server: not mounted; dashboard: not bundled), tested as such.
 - [x] **5.2 STT interface + simulated STT** (`STT_PROVIDER=simulated`): scripted interim and final transcripts with timings, plus endpointing events; fed by the `MediaStreamHandler` hook. (done: `docs/phase-05/step-5.2.md`)
-- [ ] **5.3 Deepgram streaming adapter** (`STT_PROVIDER=deepgram`), tested against recorded/simulated Deepgram responses (no key):
+- [x] **5.3 Deepgram streaming adapter** (`STT_PROVIDER=deepgram`), tested against recorded/simulated Deepgram responses (no key): (done: `docs/phase-05/step-5.3.md`; fixtures are hand-built from the documented message shapes, real recordings come with 9.3)
   - μ-law 8 kHz, interim results, endpointing, keep-alive;
   - reconnection with buffered audio and backoff;
   - its live test → Phase 9.3.
@@ -445,10 +445,21 @@ against simulators and recorded responses; this phase only proves it against the
   2. `.env`: `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID`; restart → config log `browserTestCalls: "configured"`.
   3. Dashboard (localhost:5173) → Receptionist → Calls → **Test call** → Start call, with a headset.
   4. Expect: *Connected* + timer; Live calls row **Browser test call**; Mute and Hang up work; History *Completed*; log shows a `test_…` identity, never a token.
-- [ ] **9.3 Deepgram live STT** (adapter: 5.3; exact steps finalized when 5.3 is built)
-  1. Deepgram account + API key → `.env`: `DEEPGRAM_API_KEY`, `STT_PROVIDER=deepgram`.
-  2. Run the optional live test (command added in 5.3; it skips without a key).
-  3. Make a 5.1 local voice test call: the transcript panel shows interim + final text; compare the measured latency with the local engine (5.7).
+- [ ] **9.3 Deepgram live STT** (adapter: 5.3, `docs/phase-05/step-5.3.md`)
+  1. Deepgram Console → create a project → **API Keys** → create a key with the lowest role offered (Member) and an expiry date.
+  2. `.env`: `STT_PROVIDER=deepgram`, `DEEPGRAM_API_KEY=<your key>` (optional: `DEEPGRAM_MODEL`, default `nova-3`). Restart → the config log shows `deepgram: { model, host }` and never the key.
+  3. Make a speech WAV with Windows' built-in voice (fictional words, 8 kHz mono, no install):
+     ```powershell
+     Add-Type -AssemblyName System.Speech
+     $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+     $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(8000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+     $s.SetOutputToWaveFile("$env:TEMP\stt-check.wav", $f); $s.Speak("Hello, I would like to book an appointment with Doctor Example next Monday."); $s.Dispose()
+     ```
+  4. `cd voice-service; npm run stt:check -- --audio $env:TEMP\stt-check.wav` → expect *speech started*, growing interims, one **FINAL** close to the sentence, *utterance end*, and a final-latency line. Write the median down (compare with the local engine, 5.7).
+  5. Record real fixtures: `npm run stt:check -- --audio $env:TEMP\stt-check.wav --record fixtures\deepgram\live-recording.json`, commit the file, and ask Claude to add a test that replays it (the hand-built fixtures stay as documented-shape tests).
+  6. Drop test: start step 4 without `--fast`, switch Wi-Fi off for ~5 s, then on → expect `error: provider-unavailable (retrying)`, then the text continues with no repeated words.
+  7. Wrong key test: set a wrong `DEEPGRAM_API_KEY` → `error: provider-rejected`, no retries. Put the right key back.
+  8. A 5.1 local voice test call with `STT_PROVIDER=deepgram`, staying silent for ~20 s in the middle → the log's `Speech-to-text finished` line shows `provider: "deepgram"`, `finals ≥ 1`, the latency figures, and NO `Deepgram connection silent` warning (proves Deepgram answers pings / KeepAlive keeps it open: the one assumption the fake server cannot prove). Transcript panel: after 5.5.
 - [ ] **9.4 OpenAI live LLM** (adapter: 6.5; exact steps finalized when 6.5 is built)
   1. OpenAI API key + a **billing limit** → `.env`: `OPENAI_API_KEY`, `LLM_PROVIDER=openai`; choose the model (decision D10) by measured latency and price.
   2. Run the live evaluation harness (command added in 6.5).

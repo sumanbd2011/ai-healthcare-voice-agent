@@ -10,8 +10,8 @@ import {
   LOG_LEVELS,
   type Environment,
 } from "../constants/app.js";
-import type { AppConfig, DatabaseConfig, SqlServerConfig, SttConfig, TelephonyConfig } from "../interfaces/app-config.interface.js";
-import { LANGUAGE_TAG_PATTERN, STT_PROVIDER_LANGUAGES, STT_PROVIDERS } from "../modules/speech/stt/stt.constants.js";
+import type { AppConfig, DatabaseConfig, DeepgramConfig, SpeechConfig, SqlServerConfig, SttConfig, TelephonyConfig } from "../interfaces/app-config.interface.js";
+import { DEEPGRAM_DEFAULT_LISTEN_URL, LANGUAGE_TAG_PATTERN, STT_PROVIDER_LANGUAGES, STT_PROVIDERS } from "../modules/speech/stt/stt.constants.js";
 import { EnvReader, type EnvSource } from "./env-reader.js";
 
 /**
@@ -92,7 +92,7 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
     }),
     clinic: Object.freeze({ timeZone: loadClinicTimeZone(env) }),
     telephony: loadTelephonyConfig(env, nodeEnv, port),
-    speech: Object.freeze({ stt: loadSttConfig(env, isProduction) }),
+    speech: loadSpeechConfig(env, isProduction),
     database: loadDatabaseConfig(env, nodeEnv),
   };
 
@@ -202,6 +202,39 @@ function loadSttConfig(env: EnvReader, isProduction: boolean): SttConfig {
     env.addIssue(`STT_LANGUAGE "${language}" is not supported by STT_PROVIDER=${provider} (supported: ${STT_PROVIDER_LANGUAGES[provider].join(", ")})`);
   }
   return Object.freeze({ provider, language });
+}
+
+function loadSpeechConfig(env: EnvReader, isProduction: boolean): SpeechConfig {
+  const stt = loadSttConfig(env, isProduction);
+  return Object.freeze({ stt, deepgram: stt.provider === "deepgram" ? loadDeepgramConfig(env, isProduction) : null });
+}
+
+const DEEPGRAM_MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{0,63}$/;
+
+/** STT_PROVIDER=deepgram: DEEPGRAM_API_KEY is required; the other settings have defaults. */
+function loadDeepgramConfig(env: EnvReader, isProduction: boolean): DeepgramConfig {
+  const apiKey = env.optionalSecret("DEEPGRAM_API_KEY", { minLength: 20 });
+  if (apiKey === null) env.addIssue("DEEPGRAM_API_KEY is required when STT_PROVIDER=deepgram (Deepgram Console → API Keys)");
+  const model = env.string("DEEPGRAM_MODEL", "nova-3");
+  if (!DEEPGRAM_MODEL_PATTERN.test(model)) env.addIssue('DEEPGRAM_MODEL must be a Deepgram model name such as "nova-3"');
+  const listenUrl = env.string("DEEPGRAM_LISTEN_URL", DEEPGRAM_DEFAULT_LISTEN_URL);
+  let url: URL | null = null;
+  try {
+    url = new URL(listenUrl);
+  } catch {
+    url = null;
+  }
+  const allowed = isProduction ? ["wss:"] : ["wss:", "ws:"];
+  if (url === null || !allowed.includes(url.protocol) || url.search !== "" || url.username !== "" || url.password !== "") {
+    env.addIssue(`DEEPGRAM_LISTEN_URL must be a ${isProduction ? "wss://" : "wss:// (or ws:// outside production)"} URL without a query string or credentials`);
+  }
+  return Object.freeze({
+    apiKey: apiKey ?? "",
+    model,
+    listenUrl,
+    endpointingMs: env.integer("DEEPGRAM_ENDPOINTING_MS", { defaultValue: 300, min: 10, max: 5000 }),
+    utteranceEndMs: env.integer("DEEPGRAM_UTTERANCE_END_MS", { defaultValue: 1000, min: 1000, max: 5000 }),
+  });
 }
 
 /** SQL Server identifiers we accept for database names: no brackets, quotes or spaces. */
@@ -342,7 +375,14 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
       browserTestCalls: appConfig.telephony.voiceSdk === null ? "disabled" : "configured",
       devMediaEcho: appConfig.telephony.devMediaEcho,
     },
-    speech: { sttProvider: appConfig.speech.stt.provider, sttLanguage: appConfig.speech.stt.language },
+    speech: {
+      sttProvider: appConfig.speech.stt.provider,
+      sttLanguage: appConfig.speech.stt.language,
+      // Never the API key: the model and host only.
+      ...(appConfig.speech.deepgram === null
+        ? {}
+        : { deepgram: { model: appConfig.speech.deepgram.model, host: new URL(appConfig.speech.deepgram.listenUrl).host } }),
+    },
     database: getLoggableDatabaseConfig(appConfig.database),
   };
 }
