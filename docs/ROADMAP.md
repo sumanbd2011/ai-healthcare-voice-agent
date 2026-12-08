@@ -304,7 +304,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - Final segments are stored per call with a sequence number.
   - Interim segments are broadcast only, as droppable messages.
   - Transcripts are PHI: redaction and a retention setting (decision D11).
-- [ ] **5.5 UI:** a live transcript panel in call detail: speaker labels, and auto-scroll that pauses when you scroll up.
+- [x] **5.5 UI:** a live transcript panel in call detail: speaker labels, and auto-scroll that pauses when you scroll up. (done: `dashboard/docs/phase-05/step-5.5.md`: REST read + `calls.transcript.<id>`, re-read after subscribe and on a skipped sequence, interims outside the `role="log"`, "Jump to latest")
 - [ ] **5.6 [USER ACTION] ALL local installs, one stop** (for Phases 5–7, exact steps in `docs/USER-ACTIONS.md`). Your machine: Windows 11, 24 GB RAM, **CPU only**, SQL Server capped at 4 GB; **all local models together under ~8 GB RAM**.
   - LLM: Ollama + a **3–4B, 4-bit** model with reliable tool calling (exact tag verified in the Ollama library); optionally a 7–8B model for quality comparison only.
   - STT: **faster-whisper or whisper.cpp**, `base` or `small` in **int8**: compared on accuracy for 8 kHz phone audio, CPU latency and Windows setup effort, then one is picked. **VAD** cuts utterances (local Whisper is not natively streaming).
