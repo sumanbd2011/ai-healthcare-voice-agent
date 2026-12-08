@@ -398,7 +398,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 
 | # | Decision | Choice |
 |---|---|---|
-| D1 | Dashboard repository layout | **Confirmed (Phase 3 start):** sibling repo `D:\Projectsi-healthcare-voice-agent\dashboard` with **its own git repository**. The backend exports `openapi.json`; the dashboard generates its typed client from `../voice-service/openapi.json` |
+| D1 | Dashboard repository layout | **Confirmed (Phase 3 start):** sibling repo `D:\Projects\ai-healthcare-voice-agent\dashboard` with **its own git repository**. The backend exports `openapi.json`; the dashboard generates its typed client from `../voice-service/openapi.json` |
 | D2 | UI stack | **Confirmed (Phase 3 start): the recommended defaults.** React, TS strict, Vite, Tailwind, shadcn/ui (Radix), lucide-react, TanStack Query, React Router, react-hook-form + Zod, openapi-typescript, **plus** `openapi-fetch` and ESLint |
 | D3 | Brand primary color | **Teal `#0F766E`** (confirmed at Phase 3 start; replaces the earlier "about `#0D9488`"). White text on it is about 5.5 : 1, so it passes WCAG AA for normal text. Slate neutrals |
 
