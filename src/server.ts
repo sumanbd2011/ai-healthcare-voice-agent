@@ -75,13 +75,15 @@ const server = app.listen(port, host, (error?: Error) => {
   }
 });
 
-// Deletes expired tickets and idempotency keys in small batches, and ends calls whose end was never
-// reported (every minute, in the background).
+// Deletes expired tickets, idempotency keys and old transcript segments in small batches, and ends
+// calls whose end was never reported (every minute, in the background).
 const staleCalls = createCallService(config, deps);
 const maintenance = new MaintenanceService([
   { name: "realtime-tickets", store: deps.realtimeTicketStore },
   { name: "idempotency-keys", store: deps.idempotencyStore },
   { name: "stale-calls", store: { deleteExpired: (limit) => staleCalls.endStaleCalls(limit) } },
+  // Decision D11: transcript segments older than TRANSCRIPT_RETENTION_DAYS.
+  { name: "transcript-retention", store: deps.transcriptRepository },
 ]);
 maintenance.start();
 
@@ -119,7 +121,11 @@ function shutdown(signal: string, exitCode = 0): void {
           process.exit(1);
         }
         logger.info("HTTP server closed.");
-        void maintenanceStopped.then(closeDatabase).finally(() => process.exit(exitCode));
+        // Transcript segments of the calls that just ended are written before the pool closes.
+        void maintenanceStopped
+          .then(() => deps.transcriptService.settle())
+          .then(closeDatabase)
+          .finally(() => process.exit(exitCode));
       });
       server.closeIdleConnections();
     });

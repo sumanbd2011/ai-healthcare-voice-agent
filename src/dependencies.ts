@@ -32,6 +32,10 @@ import { ConnectionManager } from "./modules/realtime/connection-manager.js";
 import { SqlServerRealtimeTicketStore } from "./modules/realtime/realtime-ticket.sqlserver.store.js";
 import { InMemoryRealtimeTicketStore, type RealtimeTicketStore } from "./modules/realtime/realtime-ticket.store.js";
 import { createSttProvider } from "./modules/speech/stt/stt-provider.factory.js";
+import { transcriptChannel } from "./modules/realtime/channel-authorization.js";
+import { InMemoryTranscriptRepository, type TranscriptRepository } from "./modules/telephony/transcripts/transcript.repository.js";
+import { SqlServerTranscriptRepository } from "./modules/telephony/transcripts/transcript.sqlserver.repository.js";
+import { TranscriptService } from "./modules/telephony/transcripts/transcript.service.js";
 import type { SttProvider } from "./modules/speech/stt/stt.types.js";
 import { createCallEventBroadcaster } from "./modules/telephony/call-events.js";
 import { InMemoryCallRepository, type CallRepository } from "./modules/telephony/call.repository.js";
@@ -67,6 +71,10 @@ export interface AppDependencies {
   readonly callEvents: CallChangeListener;
   /** Speech-to-text for every call's audio (STT_PROVIDER); null = none. */
   readonly sttProvider: SttProvider | null;
+  /** Final transcript segments per call (PHI, redacted, TRANSCRIPT_RETENTION_DAYS) + the read audit. */
+  readonly transcriptRepository: TranscriptRepository;
+  /** Stores finals / broadcasts interims from STT; audited reads (GET /calls/:id/transcript). */
+  readonly transcriptService: TranscriptService;
   /** Webhook event claims (SQL Server: dbo.IdempotencyKeys, shared by all instances). */
   readonly idempotencyStore: IdempotencyStore;
   readonly webhookProviders: WebhookProviderRegistry;
@@ -102,6 +110,14 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
   const connectionManager = overrides.connectionManager ?? new ConnectionManager();
   const patientRepository =
     overrides.patientRepository ?? (database === null ? new InMemoryPatientRepository() : new SqlServerPatientRepository(database));
+  const callRepository =
+    overrides.callRepository ?? (database === null ? new InMemoryCallRepository(patientRepository) : new SqlServerCallRepository(database));
+  const transcriptOptions = { retentionMs: appConfig.speech.transcripts.retentionDays * 86_400_000 };
+  const transcriptRepository =
+    overrides.transcriptRepository ??
+    (database === null
+      ? new InMemoryTranscriptRepository(callRepository, transcriptOptions)
+      : new SqlServerTranscriptRepository(database, transcriptOptions));
 
   return {
     database,
@@ -135,9 +151,18 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
       overrides.realtimeTicketStore ??
       (database === null ? new InMemoryRealtimeTicketStore() : new SqlServerRealtimeTicketStore(database)),
     presenceTracker: overrides.presenceTracker ?? new PresenceTracker(),
-    callRepository:
-      overrides.callRepository ?? (database === null ? new InMemoryCallRepository(patientRepository) : new SqlServerCallRepository(database)),
+    callRepository,
     callEvents: overrides.callEvents ?? createCallEventBroadcaster(connectionManager),
     sttProvider: overrides.sttProvider === undefined ? createSttProvider(appConfig.speech) : overrides.sttProvider,
+    transcriptRepository,
+    transcriptService:
+      overrides.transcriptService ??
+      new TranscriptService({
+        repository: transcriptRepository,
+        calls: callRepository,
+        publish: (callId, message) => connectionManager.broadcast(transcriptChannel(callId), message),
+        redaction: appConfig.speech.transcripts.redaction,
+        retentionDays: appConfig.speech.transcripts.retentionDays,
+      }),
   };
 }

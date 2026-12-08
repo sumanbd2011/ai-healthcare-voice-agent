@@ -139,10 +139,19 @@ export interface DeepgramConfig {
   readonly utteranceEndMs: number;
 }
 
+/** Stored call transcripts (decision D11). */
+export interface TranscriptConfig {
+  /** TRANSCRIPT_REDACTION: standard (card + ID numbers) or strict (also every 4+ digit run). */
+  readonly redaction: "standard" | "strict";
+  /** TRANSCRIPT_RETENTION_DAYS (1–3650, default 30): segments older than this are deleted. */
+  readonly retentionDays: number;
+}
+
 export interface SpeechConfig {
   readonly stt: SttConfig;
   /** null unless STT_PROVIDER=deepgram. */
   readonly deepgram: DeepgramConfig | null;
+  readonly transcripts: TranscriptConfig;
 }
 
 export interface AppConfig {

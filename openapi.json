@@ -41,7 +41,7 @@
     },
     {
       "name": "Calls",
-      "description": "Phone calls, for staff and admins: live calls (?state=active) and history. Caller numbers are PHI and only ever returned masked (last 4 digits). Responses are Cache-Control: no-store. Live changes: WebSocket channel `calls.live`."
+      "description": "Phone calls, for staff and admins: live calls (?state=active) and history. Caller numbers are PHI and only ever returned masked (last 4 digits). Responses are Cache-Control: no-store. Live changes: WebSocket channel `calls.live`; a call's live transcript: `calls.transcript.<callId>`."
     },
     {
       "name": "Telephony",
@@ -3405,6 +3405,105 @@
         }
       }
     },
+    "/calls/{id}/transcript": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Resource identifier (GUID/UUID)",
+          "schema": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Calls"
+        ],
+        "summary": "The call's transcript: final segments, oldest first (PHI, audited)",
+        "description": "Staff and admin only. Every read is recorded (who, which call, when; never the text) BEFORE the transcript is\nreturned: if the audit cannot be written, nothing is returned (500). Cache-Control: no-store.\nText was redacted before it was stored (TRANSCRIPT_REDACTION: card and ID numbers; strict: every 4+ digit run).\nSegments are deleted TRANSCRIPT_RETENTION_DAYS after they were spoken (decision D11: call audio is never stored).\nPage with `afterSequence` (= `nextAfterSequence` of the previous page) while `hasMore`; limit ≤ 500.\nLive: subscribe to the WebSocket channel `calls.transcript.<callId>` (staff/admin): `transcript.interim` (not stored, may\nchange) and `transcript.segment` (stored). Both are droppable: re-read this page after subscribing.",
+        "security": [
+          {
+            "devUserId": [],
+            "devUserRoles": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "afterSequence",
+            "in": "query",
+            "required": false,
+            "description": "Segments with sequence > afterSequence (oldest first); 0 = from the start",
+            "schema": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Segments per page (maximum 500)",
+            "schema": {
+              "default": 200,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of segments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "timestamp"
+                  ],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/TranscriptResponse"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
     "/telephony/browser-calls/token": {
       "post": {
         "tags": [
@@ -6044,6 +6143,152 @@
           "durationSeconds",
           "stream",
           "updatedAt"
+        ]
+      },
+      "TranscriptSegmentResponse": {
+        "type": "object",
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "1, 2, 3 … per call, without gaps"
+          },
+          "speaker": {
+            "type": "string",
+            "enum": [
+              "caller",
+              "agent"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "PHI. Redacted (TRANSCRIPT_REDACTION) before it was stored"
+          },
+          "startMs": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Position in the call audio (ms from the stream's start)"
+          },
+          "endMs": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "confidence": {
+            "description": "0–1, when the speech-to-text provider reports one",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "redactions": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Items redaction replaced in this segment"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "sequence",
+          "speaker",
+          "text",
+          "startMs",
+          "endMs",
+          "confidence",
+          "redactions",
+          "createdAt"
+        ]
+      },
+      "TranscriptResponse": {
+        "type": "object",
+        "properties": {
+          "callId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptSegmentResponse"
+            },
+            "description": "Final segments, oldest first"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More segments follow: ask again with nextAfterSequence"
+          },
+          "nextAfterSequence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "afterSequence for the next page (the last sequence returned, or the one you sent)"
+          },
+          "retentionDays": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Segments are deleted this many days after they were spoken (TRANSCRIPT_RETENTION_DAYS)"
+          }
+        },
+        "required": [
+          "callId",
+          "items",
+          "hasMore",
+          "nextAfterSequence",
+          "retentionDays"
+        ]
+      },
+      "TranscriptInterim": {
+        "type": "object",
+        "properties": {
+          "callId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          },
+          "segment": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The speech-to-text utterance number (not yet a stored sequence)"
+          },
+          "speaker": {
+            "type": "string",
+            "enum": [
+              "caller",
+              "agent"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "PHI, redacted. May still change; replaced by the next interim or the final"
+          },
+          "startMs": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "endMs": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "callId",
+          "segment",
+          "speaker",
+          "text",
+          "startMs",
+          "endMs"
         ]
       }
     },

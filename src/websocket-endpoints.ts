@@ -50,7 +50,19 @@ export function createWebSocketEndpoints(
   // Who consumes a call's audio: speech-to-text (STT_PROVIDER) and, until the voice agent exists,
   // the development echo (DEV_MEDIA_ECHO). Tests may replace the whole set with media.handlerFactory.
   const consumers: MediaStreamHandlerFactory[] = [];
-  if (deps.sttProvider !== null) consumers.push(createSttHandlerFactory({ provider: deps.sttProvider, language: appConfig.speech.stt.language }));
+  if (deps.sttProvider !== null) {
+    const transcripts = deps.transcriptService;
+    consumers.push(
+      createSttHandlerFactory({
+        provider: deps.sttProvider,
+        language: appConfig.speech.stt.language,
+        // Finals are stored (redacted) and broadcast; interims are broadcast only (step 5.4).
+        onEvent: (callId, event) => {
+          transcripts.handleSttEvent(callId, event);
+        },
+      }),
+    );
+  }
   if (appConfig.telephony.devMediaEcho) consumers.push(createEchoHandlerFactory());
   const handlerFactory = media.handlerFactory ?? combineHandlerFactories(consumers);
   const shared = { ...media, calls, ...(handlerFactory === undefined ? {} : { handlerFactory }) };

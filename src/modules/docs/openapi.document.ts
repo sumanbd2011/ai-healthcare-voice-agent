@@ -67,6 +67,13 @@ import {
   revealResponseSchema,
 } from "../patients/patient.schemas.js";
 import { callResponseSchema, listCallsQuerySchema, MAX_CALL_PAGE_SIZE } from "../telephony/call.schemas.js";
+import {
+  MAX_TRANSCRIPT_LIMIT,
+  transcriptInterimSchema,
+  transcriptQuerySchema,
+  transcriptResponseSchema,
+  transcriptSegmentResponseSchema,
+} from "../telephony/transcripts/transcript.schemas.js";
 import { TWILIO_SIGNATURE_HEADER } from "../telephony/twilio-signature.verifier.js";
 import { twilioStatusParamsSchema, twilioVoiceParamsSchema } from "../telephony/twilio.schemas.js";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../webhooks/hmac-signature.verifier.js";
@@ -118,6 +125,9 @@ const componentSchemas = [
   livenessStatusSchema,
   readinessStatusSchema,
   callResponseSchema,
+  transcriptSegmentResponseSchema,
+  transcriptResponseSchema,
+  transcriptInterimSchema,
 ] as const;
 
 // "input" = what clients SEND (fields with defaults become optional).
@@ -334,7 +344,8 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
         name: "Calls",
         description:
           "Phone calls, for staff and admins: live calls (?state=active) and history. Caller numbers are PHI and only ever " +
-          "returned masked (last 4 digits). Responses are Cache-Control: no-store. Live changes: WebSocket channel `calls.live`.",
+          "returned masked (last 4 digits). Responses are Cache-Control: no-store. Live changes: WebSocket channel `calls.live`; " +
+          "a call's live transcript: `calls.transcript.<callId>`.",
       },
       {
         name: "Telephony",
@@ -1032,6 +1043,31 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
           security: doctorSecurity,
           responses: {
             200: { description: "The call", content: json(successEnvelope(ref(callResponseSchema))) },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            404: errorRef("NotFound"),
+            422: errorRef("ValidationError"),
+          },
+        },
+      },
+      "/calls/{id}/transcript": {
+        parameters: idParameters,
+        get: {
+          tags: ["Calls"],
+          summary: "The call's transcript: final segments, oldest first (PHI, audited)",
+          description: [
+            "Staff and admin only. Every read is recorded (who, which call, when; never the text) BEFORE the transcript is",
+            "returned: if the audit cannot be written, nothing is returned (500). Cache-Control: no-store.",
+            "Text was redacted before it was stored (TRANSCRIPT_REDACTION: card and ID numbers; strict: every 4+ digit run).",
+            "Segments are deleted TRANSCRIPT_RETENTION_DAYS after they were spoken (decision D11: call audio is never stored).",
+            `Page with \`afterSequence\` (= \`nextAfterSequence\` of the previous page) while \`hasMore\`; limit ≤ ${MAX_TRANSCRIPT_LIMIT}.`,
+            "Live: subscribe to the WebSocket channel `calls.transcript.<callId>` (staff/admin): `transcript.interim` (not stored, may",
+            "change) and `transcript.segment` (stored). Both are droppable: re-read this page after subscribing.",
+          ].join("\n"),
+          security: doctorSecurity,
+          parameters: parametersFrom(transcriptQuerySchema, "query"),
+          responses: {
+            200: { description: "One page of segments", content: json(successEnvelope(ref(transcriptResponseSchema))) },
             401: errorRef("Unauthorized"),
             403: errorRef("Forbidden"),
             404: errorRef("NotFound"),

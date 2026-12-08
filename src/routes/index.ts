@@ -60,7 +60,7 @@ export function createApiRouter(
     timeZone: appConfig.clinic.timeZone,
   });
   apiRouter.use("/me", createMeRouter(dashboardService, authenticate));
-  apiRouter.use("/calls", createCallRouter(createCallService(appConfig, deps), authenticate));
+  apiRouter.use("/calls", createCallRouter(createCallService(appConfig, deps), deps.transcriptService, authenticate));
   apiRouter.use("/dashboard", createDashboardRouter(dashboardService, authenticate));
   apiRouter.use("/settings", createSettingsRouter(availabilityService, authenticate));
   // Doctor sub-routes first: they match only /doctors/:id/availability..., /time-off... and /slots.

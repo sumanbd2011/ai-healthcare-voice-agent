@@ -77,7 +77,17 @@ describe("STT configuration (STT_PROVIDER, STT_LANGUAGE)", () => {
     assert.ok(issues({ NODE_ENV: "development", STT_LANGUAGE: "bn" }).some((issue) => issue.includes('"bn" is not supported by STT_PROVIDER=simulated')));
     assert.deepEqual(issues({ NODE_ENV: "development", STT_PROVIDER: "none", STT_LANGUAGE: "bn" }), []);
     const loggable = getLoggableConfig(loadConfig({ NODE_ENV: "development" }));
-    assert.deepEqual(loggable["speech"], { sttProvider: "simulated", sttLanguage: "en" });
+    assert.deepEqual(loggable["speech"], { sttProvider: "simulated", sttLanguage: "en", transcriptRedaction: "standard", transcriptRetentionDays: 30 });
+  });
+
+  it("TRANSCRIPT_REDACTION (standard | strict) and TRANSCRIPT_RETENTION_DAYS (1–3650, default 30; decision D11)", () => {
+    assert.deepEqual(loadConfig({ NODE_ENV: "development" }).speech.transcripts, { redaction: "standard", retentionDays: 30 });
+    assert.deepEqual(loadConfig({ ...PRODUCTION_ENV, TRANSCRIPT_REDACTION: "strict", TRANSCRIPT_RETENTION_DAYS: "7" }).speech.transcripts, {
+      redaction: "strict",
+      retentionDays: 7,
+    });
+    assert.ok(issues({ NODE_ENV: "development", TRANSCRIPT_REDACTION: "none" }).some((issue) => issue.includes("TRANSCRIPT_REDACTION")));
+    assert.ok(issues({ NODE_ENV: "development", TRANSCRIPT_RETENTION_DAYS: "0" }).some((issue) => issue.includes("TRANSCRIPT_RETENTION_DAYS")));
   });
 
   it("the composition root builds the provider from the config (none → null)", () => {

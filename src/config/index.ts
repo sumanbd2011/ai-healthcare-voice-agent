@@ -12,6 +12,7 @@ import {
 } from "../constants/app.js";
 import type { AppConfig, DatabaseConfig, DeepgramConfig, SpeechConfig, SqlServerConfig, SttConfig, TelephonyConfig } from "../interfaces/app-config.interface.js";
 import { DEEPGRAM_DEFAULT_LISTEN_URL, LANGUAGE_TAG_PATTERN, STT_PROVIDER_LANGUAGES, STT_PROVIDERS } from "../modules/speech/stt/stt.constants.js";
+import { TRANSCRIPT_REDACTION_MODES } from "../modules/telephony/transcripts/transcript-redaction.js";
 import { EnvReader, type EnvSource } from "./env-reader.js";
 
 /**
@@ -206,7 +207,15 @@ function loadSttConfig(env: EnvReader, isProduction: boolean): SttConfig {
 
 function loadSpeechConfig(env: EnvReader, isProduction: boolean): SpeechConfig {
   const stt = loadSttConfig(env, isProduction);
-  return Object.freeze({ stt, deepgram: stt.provider === "deepgram" ? loadDeepgramConfig(env, isProduction) : null });
+  return Object.freeze({
+    stt,
+    deepgram: stt.provider === "deepgram" ? loadDeepgramConfig(env, isProduction) : null,
+    // Decision D11: transcripts are kept (redacted), call audio never; 30 days unless you choose otherwise.
+    transcripts: Object.freeze({
+      redaction: env.oneOf("TRANSCRIPT_REDACTION", TRANSCRIPT_REDACTION_MODES, "standard"),
+      retentionDays: env.integer("TRANSCRIPT_RETENTION_DAYS", { defaultValue: 30, min: 1, max: 3650 }),
+    }),
+  });
 }
 
 const DEEPGRAM_MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{0,63}$/;
@@ -378,6 +387,8 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
     speech: {
       sttProvider: appConfig.speech.stt.provider,
       sttLanguage: appConfig.speech.stt.language,
+      transcriptRedaction: appConfig.speech.transcripts.redaction,
+      transcriptRetentionDays: appConfig.speech.transcripts.retentionDays,
       // Never the API key: the model and host only.
       ...(appConfig.speech.deepgram === null
         ? {}

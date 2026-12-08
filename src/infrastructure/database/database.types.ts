@@ -213,6 +213,33 @@ export interface CallsTable {
   RowVersion: ColumnType<Buffer, never, never>;
 }
 
+export interface CallTranscriptSegmentsTable {
+  Id: Generated<string>;
+  CallId: string;
+  /** Per call, 1, 2, 3 … without gaps (assigned under the call-row lock). */
+  Sequence: number;
+  /** 'caller' | 'agent' (CK_CallTranscriptSegments_Speaker). */
+  Speaker: string;
+  /** PHI (redacted before storing): never log. */
+  Text: string;
+  StartMs: number;
+  EndMs: number;
+  Confidence: number | null;
+  Redactions: ColumnType<number, number | undefined, number>;
+  CreatedAt: Date;
+}
+
+export interface TranscriptAccessLogTable {
+  /** BIGINT IDENTITY: tedious returns BIGINT as a string. */
+  Id: ColumnType<string, never, never>;
+  CallId: string;
+  ActorId: string;
+  /** Comma-separated roles. */
+  ActorRoles: string;
+  RequestId: string | null;
+  AccessedAt: Date;
+}
+
 /** Every table Kysely knows about. Add a property per table as migrations create them. */
 export interface Database {
   Doctors: DoctorsTable;
@@ -228,4 +255,6 @@ export interface Database {
   DoctorTimeOff: DoctorTimeOffTable;
   Appointments: AppointmentsTable;
   Calls: CallsTable;
+  CallTranscriptSegments: CallTranscriptSegmentsTable;
+  TranscriptAccessLog: TranscriptAccessLogTable;
 }

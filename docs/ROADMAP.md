@@ -300,7 +300,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - μ-law 8 kHz, interim results, endpointing, keep-alive;
   - reconnection with buffered audio and backoff;
   - its live test → Phase 9.3.
-- [ ] **5.4 Transcript persistence**
+- [x] **5.4 Transcript persistence** (done: `docs/phase-05/step-5.4.md`; D11 applied: no audio, transcripts 30 days by default)
   - Final segments are stored per call with a sequence number.
   - Interim segments are broadcast only, as droppable messages.
   - Transcripts are PHI: redaction and a retention setting (decision D11).
@@ -413,7 +413,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 | D8 | Where step docs live | In the repo that owns the code; ROADMAP and USER-ACTIONS stay here | Docs version together with their code | 3.1 |
 | D9 | Call languages | **Decided (2026-12-08): English now.** Every STT/LLM/TTS provider takes a language setting (BCP 47, e.g. `en`, later `bn`) and declares which languages it supports, so Bangla can be added per provider later | Provider support for Bangla varies | 5.2 |
 | D10 | LLM model | **Local (now):** the small tool-calling Ollama model installed at 5.6. **Paid (Phase 9.4):** chosen by measuring latency and price | Free now; models and prices change fast | 5.6 / 9.4 |
-| D11 | Audio recording | Don't store call audio; store transcripts with a retention setting | Less PHI kept, less risk | 5.3 |
+| D11 | Audio recording | **Applied (5.4, default kept):** no call audio stored; final transcript segments stored redacted (`TRANSCRIPT_REDACTION`, default `standard`) and deleted after `TRANSCRIPT_RETENTION_DAYS` (default 30) | Less PHI kept, less risk | 5.4 |
 | D12 | Hosting | Azure Container Apps + Static Web Apps + Azure SQL + Redis | You use Azure; Container Apps supports WebSockets | 8.0 |
 | D13 | Identity provider | Microsoft Entra ID | Fits Azure; managed identities; MFA | 8.0 |
 | D14 | Load-test tool | k6 (a separate binary, not an npm dependency) | Handles WebSockets; scriptable | 8.8 |
