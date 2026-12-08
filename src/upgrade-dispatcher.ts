@@ -3,6 +3,15 @@ import type { Duplex } from "node:stream";
 
 export type UpgradeHandler = (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
 
+/** The path of an upgrade request's URL; "/" when it cannot be parsed (then nothing matches it). */
+export function pathnameOf(url: string | undefined): string {
+  try {
+    return new URL(url ?? "/", "http://localhost").pathname;
+  } catch {
+    return "/";
+  }
+}
+
 /**
  * One HTTP server, several WebSocket endpoints: routes each "upgrade" request by its exact path
  * (`/ws/v1/twilio/media` → Media Streams); everything else goes to `fallback` (the realtime
@@ -10,12 +19,7 @@ export type UpgradeHandler = (req: IncomingMessage, socket: Duplex, head: Buffer
  */
 export function createUpgradeDispatcher(routes: ReadonlyMap<string, UpgradeHandler>, fallback: UpgradeHandler): UpgradeHandler {
   return (req, socket, head) => {
-    let pathname = "/";
-    try {
-      pathname = new URL(req.url ?? "/", "http://localhost").pathname;
-    } catch {
-      // A malformed URL goes to the fallback, which rejects it.
-    }
-    (routes.get(pathname) ?? fallback)(req, socket, head);
+    // A malformed URL goes to the fallback, which rejects it.
+    (routes.get(pathnameOf(req.url)) ?? fallback)(req, socket, head);
   };
 }

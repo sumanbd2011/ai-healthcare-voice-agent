@@ -61,6 +61,34 @@ Two mistakes this prevents (both are tests in `tests/api/twilio-webhooks.test.ts
 
 `TRUST_PROXY_HOPS=1` behind ngrok is a separate setting: it makes `req.ip` the caller's IP (rate limiting), it is **not** used for signatures.
 
+### Tunnel guard (added before the first live test)
+
+A tunnel puts the **whole** dev server on the internet: mock sign-in (`X-Dev-User-*`), the REST
+API, `/dev/chat`, the docs and the diagnostics. So while `PUBLIC_BASE_URL` is a public host
+(development only), a request that did not come straight from this machine may reach **only**:
+
+- `POST /api/v1/telephony/twilio/voice` and `/status` (exact paths);
+- the WebSocket upgrade to `/ws/v1/twilio/media`.
+
+Everything else gets the ordinary `404 ROUTE_NOT_FOUND`. It looks the same as an unknown path,
+so the tunnel reveals nothing. The guard runs before CORS, so preflights get the 404 too.
+
+"Straight from this machine" means a loopback `Host` (`localhost`, `127.x`, `[::1]`) **and** no
+proxy header (`X-Forwarded-*`, `Forwarded`, `X-Real-IP`). The guard fails closed:
+
+| Request | Result |
+|---|---|
+| through ngrok: `Host` = the ngrok domain | public: Twilio paths only |
+| `ngrok --host-header=rewrite`: `Host: localhost`, but `X-Forwarded-For` added | public |
+| another host (a LAN IP), no `Host`, a malformed `Host` | public |
+| the dashboard's Vite proxy, `curl localhost:3000`, tests on `127.0.0.1` | local: everything works as before |
+
+Here, unlike in signature checks, it is safe to read `Host` and `X-Forwarded-*`. A forged header
+can only make a request **more** restricted, never less. The guard is off when `PUBLIC_BASE_URL`
+is loopback (the default) and in production, where the public host IS the API behind real
+authentication. Code: `src/middleware/public-host-guard.middleware.ts`. Tests:
+`tests/api/public-host-guard.test.ts`, which sends forged `Host` headers with `node:http`.
+
 ## Order of checks in the router
 
 1. Content-Type must be `application/x-www-form-urlencoded` → else **415**.

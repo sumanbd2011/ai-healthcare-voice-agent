@@ -5,6 +5,7 @@ import { createDependencies } from "./dependencies.js";
 import { pingDatabase } from "./infrastructure/database/database.js";
 import { describeDatabaseError } from "./infrastructure/database/database-errors.js";
 import { waitForDatabase } from "./infrastructure/database/database-startup.js";
+import { createPublicHostPolicy } from "./middleware/public-host-guard.middleware.js";
 import { seedDoctors } from "./modules/doctors/doctor.seed.js";
 import { createAppMessageRouter } from "./realtime-router.js";
 import { MaintenanceService } from "./services/maintenance.service.js";
@@ -59,6 +60,9 @@ const server = app.listen(port, host, (error?: Error) => {
   logger.info(`WebSocket   : ws://localhost:${port}${REALTIME_PATH}`);
   if (config.telephony.twilio !== null) {
     logger.info(`Twilio      : POST ${API_PREFIX}/telephony/twilio/voice, Media Streams ${TWILIO_MEDIA_PATH} (public: ${config.telephony.publicBaseUrl})`);
+  }
+  if (createPublicHostPolicy(config).active) {
+    logger.info(`Tunnel guard: requests through ${config.telephony.publicBaseUrl} reach ONLY the Twilio webhooks and Media Streams (everything else: 404)`);
   }
   if (!config.isProduction) {
     logger.info(`API docs    : http://localhost:${port}${DOCS_PATH}`);

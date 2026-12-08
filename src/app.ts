@@ -9,6 +9,7 @@ import { createDependencies, type AppDependencies } from "./dependencies.js";
 import type { AppConfig } from "./interfaces/app-config.interface.js";
 import { createErrorHandler } from "./middleware/error-handler.middleware.js";
 import { notFoundHandler } from "./middleware/not-found.middleware.js";
+import { createPublicHostGuard, createPublicHostPolicy } from "./middleware/public-host-guard.middleware.js";
 import { createRateLimiter } from "./middleware/rate-limit.middleware.js";
 import { REQUEST_ID_HEADER, requestContext } from "./middleware/request-context.middleware.js";
 import { requestLogger } from "./middleware/request-logger.middleware.js";
@@ -45,6 +46,9 @@ export function createApp(
 
   // 2. Security and cross-cutting middleware
   app.use(helmet());
+  //    Development tunnel guard: through a public PUBLIC_BASE_URL host (ngrok) only Twilio's
+  //    webhooks are reachable; everything else is an ordinary 404 (before CORS: no preflights).
+  app.use(createPublicHostGuard(createPublicHostPolicy(appConfig)));
   app.use(
     cors({
       origin: [...appConfig.cors.origins],

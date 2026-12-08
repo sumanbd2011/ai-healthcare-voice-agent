@@ -60,9 +60,12 @@ After upgrading: Console → **Phone Numbers → Manage → Buy a number**. Tick
 6. The free plan's browser warning page appears only for browsers. It does not affect Twilio's
    webhooks or WebSocket connections.
 
-> ⚠️ **The tunnel publishes your whole dev server**, including mock sign-in (`X-Dev-User-*`
-> headers) and the dev-only pages. Run it only while testing, with **fictional data only**
-> (`npm run dev` with the memory provider is ideal), and stop ngrok (Ctrl+C) right after the call.
+> 🔒 **Tunnel guard (built in).** While `PUBLIC_BASE_URL` is your ngrok domain, requests that come
+> through the tunnel reach **only** the two Twilio webhooks and the Media Streams WebSocket.
+> Everything else (mock sign-in, REST API, `/dev/chat`, docs, diagnostics) answers 404. The startup
+> log says `Tunnel guard: requests through https://… reach ONLY the Twilio webhooks…`. Your local
+> dashboard (`localhost`) works as usual. Start ngrok exactly as shown (`ngrok http 3000`), still use
+> **fictional data only**, and stop ngrok (Ctrl+C) right after the call.
 
 #### 4. `.env` keys in voice-service (names only: you type the values)
 
@@ -128,7 +131,8 @@ hang up.
 #### 7. The 4.5 test itself
 
 1. Terminal 1: `cd voice-service; npm run dev` (memory provider, port 3000).
-2. Terminal 2: `ngrok http 3000`.
+2. Terminal 2: `ngrok http 3000`. Check the guard: `curl.exe -i https://<your ngrok dev domain>/api/v1/health`
+   must answer **404**, and `curl.exe -i http://localhost:3000/api/v1/health` answers 200.
 3. Terminal 3: `cd dashboard; npm run dev`, then <http://localhost:5173> → **Receptionist** → **Calls**.
 4. Place the call (A or B). Expected:
    - the call appears on **Live calls** (masked number), then *In progress*;
