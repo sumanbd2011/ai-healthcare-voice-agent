@@ -305,7 +305,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - Interim segments are broadcast only, as droppable messages.
   - Transcripts are PHI: redaction and a retention setting (decision D11).
 - [x] **5.5 UI:** a live transcript panel in call detail: speaker labels, and auto-scroll that pauses when you scroll up. (done: `dashboard/docs/phase-05/step-5.5.md`: REST read + `calls.transcript.<id>`, re-read after subscribe and on a skipped sequence, interims outside the `role="log"`, "Jump to latest")
-- [ ] **5.6 [USER ACTION] ALL local installs, one stop** (for Phases 5–7, exact steps in `docs/USER-ACTIONS.md`). Your machine: Windows 11, 24 GB RAM, **CPU only**, SQL Server capped at 4 GB; **all local models together under ~8 GB RAM**.
+- [ ] **5.6 [USER ACTION] ALL local installs, one stop** (for Phases 5–7, exact steps in `docs/USER-ACTIONS.md`; **written 2026-12-08, waiting for your results**; evidence: `docs/phase-05/local-providers-research.md`; defaults D10/D15/D16). Your machine: Windows 11, 24 GB RAM, **CPU only**, SQL Server capped at 4 GB; **all local models together under ~8 GB RAM**.
   - LLM: Ollama + a **3–4B, 4-bit** model with reliable tool calling (exact tag verified in the Ollama library); optionally a 7–8B model for quality comparison only.
   - STT: **faster-whisper or whisper.cpp**, `base` or `small` in **int8**: compared on accuracy for 8 kHz phone audio, CPU latency and Windows setup effort, then one is picked. **VAD** cuts utterances (local Whisper is not natively streaming).
   - TTS: **Piper** with one English voice.
@@ -412,11 +412,13 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 | D7 | Time/zone library | **Resolved (2.5):** built-in `Temporal` (Node 26 ships it); no Luxon | DST-correct, no hand-written date math | 2.5 |
 | D8 | Where step docs live | In the repo that owns the code; ROADMAP and USER-ACTIONS stay here | Docs version together with their code | 3.1 |
 | D9 | Call languages | **Decided (2026-12-08): English now.** Every STT/LLM/TTS provider takes a language setting (BCP 47, e.g. `en`, later `bn`) and declares which languages it supports, so Bangla can be added per provider later | Provider support for Bangla varies | 5.2 |
-| D10 | LLM model | **Local (now):** the small tool-calling Ollama model installed at 5.6. **Paid (Phase 9.4):** chosen by measuring latency and price | Free now; models and prices change fast | 5.6 / 9.4 |
+| D10 | LLM model | **Local (now):** the small tool-calling Ollama model installed at 5.6 (default `qwen3:4b-instruct`: Qwen3-4B-Instruct-2507, non-thinking, Apache 2.0, best small model on BFCL V4). **Paid (Phase 9.4):** chosen by measuring latency and price | Free now; models and prices change fast | 5.6 / 9.4 |
 | D11 | Audio recording | **Applied (5.4, default kept):** no call audio stored; final transcript segments stored redacted (`TRANSCRIPT_REDACTION`, default `standard`) and deleted after `TRANSCRIPT_RETENTION_DAYS` (default 30) | Less PHI kept, less risk | 5.4 |
 | D12 | Hosting | Azure Container Apps + Static Web Apps + Azure SQL + Redis | You use Azure; Container Apps supports WebSockets | 8.0 |
 | D13 | Identity provider | Microsoft Entra ID | Fits Azure; managed identities; MFA | 8.0 |
 | D14 | Load-test tool | k6 (a separate binary, not an npm dependency) | Handles WebSockets; scriptable | 8.8 |
+| D15 | Local STT engine | **Default (5.6, unless you object):** whisper.cpp `whisper-server` (prebuilt Windows binary, HTTP `POST /inference`), `base.en` q5_1, `small.en` q5_1 for comparison; utterances cut by VAD in voice-service | A ready local HTTP server: no Python code of ours; less RAM than faster-whisper int8 (README: ~388 MB base / ~852 MB small vs 1477 MB small int8) at similar speed; Whisper accuracy is the model's, not the runtime's (comparison: `docs/phase-05/local-providers-research.md`) | 5.6 / 5.7 |
+| D16 | Local TTS voice | **Default (5.6, dev only):** Piper `en_US-lessac-medium` through the `piper-tts[http]` server | Most used English Piper voice. Its training data (Blizzard 2013 Lessac) is licensed for **research only, no commercial use**: fine for this learning project, must be replaced (or licensed) before any real deployment | 5.6 / 7.x |
 
 ---
 

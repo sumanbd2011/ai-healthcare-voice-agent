@@ -7,8 +7,197 @@ When a step in `docs/ROADMAP.md` is blocked, the instructions appear here, and w
 
 ## Pending
 
-Nothing right now. The next stop is **5.6: all local installs at once** (Ollama, the speech-to-text
-engine, Piper); its exact steps will appear here when Phase 5 reaches it.
+### Phase 5.6: all local AI installs, one stop (LLM, speech-to-text, text-to-speech)
+
+**Why:** Phases 5.7, 6 and 7 add *free local* providers next to the simulated ones:
+- an LLM through **Ollama**;
+- speech-to-text through **whisper.cpp**;
+- text-to-speech through **Piper**.
+
+They run on your own machine, no account and no key. Everything below is installed **once**.
+Each part ends with a check, and you report the results back (list at the end).
+
+**Your machine:** Windows 11, 24 GB RAM, CPU only, SQL Server capped at 4 GB.
+**Budget:** all local models together under ~8 GB RAM.
+
+**What gets installed** (sizes from the publishers' pages on 2026-12-08; evidence and alternatives
+in `docs/phase-05/local-providers-research.md`):
+
+| Part | What | Download | Disk | RAM while loaded |
+|---|---|---|---|---|
+| LLM runtime | Ollama 0.40.21 (`winget`) | 1.9 GB installer | ≥ 4 GB free (Ollama's requirement) | small |
+| LLM model | `qwen3:4b-instruct` (Qwen3-4B-Instruct-2507, Q4_K_M, Apache 2.0) | 2.5 GB | 2.5 GB | **≈ 3.1 GB** (estimate: file + 4096-token context) |
+| STT runtime | whisper.cpp `whisper-bin-x64.zip` (build `b5907`) | 9 MB | 25 MB | n/a |
+| STT models | `ggml-base.en-q5_1.bin` + `ggml-small.en-q5_1.bin` | 57 MB + 181 MB | 240 MB | base ≈ 0.4 GB, small ≈ 0.85 GB (README, fp16 figures; q5 is lower) |
+| VAD model | `ggml-silero-v6.2.0.bin` | 0.9 MB | 1 MB | tiny |
+| Python | Python 3.14 (`winget`) | ≈ 30 MB | ≈ 150 MB | n/a |
+| TTS | `piper-tts[http]` 1.9.0 (pulls onnxruntime) + voice `en_US-lessac-medium` | ≈ 60 MB + 63 MB | ≈ 300 MB | not published; expect a few hundred MB |
+
+**Total:** about **5 GB to download** and **~10 GB of free disk** to be comfortable. Expected RAM
+with everything loaded is about 4–5 GB, well under the 8 GB budget.
+
+**Decisions with defaults** (in `docs/ROADMAP.md`; tell me if you object, otherwise they stand):
+- **D10:** `qwen3:4b-instruct` as the local LLM. It is the best small model on the Berkeley
+  function-calling leaderboard, and it is a non-thinking model, so it answers fast.
+- **D15:** whisper.cpp for local STT (not faster-whisper). It is a ready-made HTTP server: no
+  Python code of ours, and less RAM. Speed is similar.
+- **D16:** Piper voice `en_US-lessac-medium`, **for development only.** Its training data is
+  licensed for research use only, with no commercial use. It must be replaced before any real
+  deployment.
+- A 7–8B "comparison" model (`llama3.1:8b`, 4.9 GB) is **optional**: it would use most of the
+  RAM budget by itself. Skip it unless you want to compare answer quality.
+
+Everything goes in one folder **outside both git repos**: `D:\Projects\ai-healthcare-voice-agent\local-ai`.
+Big binaries never get near a commit. Ollama keeps its models in its own folder (`C:\Users\<you>\.ollama\models`).
+
+All three servers listen on **127.0.0.1 only** (your machine). Nothing is reachable from the network.
+
+| Server | Port |
+|---|---|
+| Ollama | 11434 (its default) |
+| whisper.cpp | 8178 |
+| Piper | 5150 |
+
+None of them uses 3000.
+
+#### 0. Make the folder (PowerShell)
+
+```powershell
+New-Item -ItemType Directory -Force D:\Projects\ai-healthcare-voice-agent\local-ai | Out-Null
+cd D:\Projects\ai-healthcare-voice-agent\local-ai
+Get-PSDrive C, D | Select-Object Name, @{n="FreeGB";e={[math]::Round($_.Free/1GB,1)}}   # want ≥ 10 GB free
+```
+
+If drive C has less than ~6 GB free, you can keep Ollama's models on D instead. Run this
+**before** step 1, then sign out and back in:
+`[Environment]::SetEnvironmentVariable("OLLAMA_MODELS", "D:\ollama-models", "User")`
+
+#### 1. Ollama + the LLM
+
+```powershell
+winget install --id Ollama.Ollama -e
+# Close and reopen PowerShell (PATH), then:
+ollama --version
+ollama pull qwen3:4b-instruct
+ollama run qwen3:4b-instruct "Reply in one short sentence: what does a clinic receptionist do?"
+ollama ps        # note the SIZE column: the RAM the model really uses
+```
+
+- **Pass:** a sensible one-sentence answer, and `ollama ps` shows `qwen3:4b-instruct`.
+- The first answer is slow (the model loads). Run the same `ollama run` line again and roughly
+  time it.
+- Ollama starts a tray app that keeps running. That is normal. It unloads the model after
+  5 minutes idle.
+- Optional, quality comparison only: `ollama pull llama3.1:8b` (4.9 GB).
+
+#### 2. whisper.cpp (speech-to-text)
+
+```powershell
+cd D:\Projects\ai-healthcare-voice-agent\local-ai
+curl.exe -L -o whisper-bin-x64.zip https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip
+Expand-Archive whisper-bin-x64.zip -DestinationPath whisper -Force
+Get-ChildItem whisper -Recurse -Filter whisper-server.exe | Select-Object FullName   # must find it
+
+New-Item -ItemType Directory -Force whisper-models | Out-Null
+curl.exe -L -o whisper-models\ggml-base.en-q5_1.bin  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin
+curl.exe -L -o whisper-models\ggml-small.en-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin
+curl.exe -L -o whisper-models\ggml-silero-v6.2.0.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+Get-ChildItem whisper-models | Select-Object Name, Length   # ≈ 59.7 MB, 190 MB, 0.9 MB
+```
+
+`b5907` is a *prerelease* build: whisper.cpp publishes its Windows binaries only on those. If
+`whisper-server.exe` is **not** in the zip, stop there and tell me. Do not build it yourself.
+
+Start it (a second PowerShell window; it stays open). Use the full path the `Get-ChildItem` line
+printed, for example:
+
+```powershell
+cd D:\Projects\ai-healthcare-voice-agent\local-ai
+.\whisper\Release\whisper-server.exe -m whisper-models\ggml-base.en-q5_1.bin --host 127.0.0.1 --port 8178 -l en -t 4
+```
+
+Check it with a spoken sentence made by Windows itself (16 kHz, 16-bit, mono WAV, the format
+whisper-server reads without ffmpeg). Run this in the first window:
+
+```powershell
+cd D:\Projects\ai-healthcare-voice-agent\local-ai
+Add-Type -AssemblyName System.Speech
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+$s.SetOutputToWaveFile("$PWD\hello-16k.wav", $f)
+$s.Speak("Hello, I would like to book an appointment with a doctor on Thursday morning.")
+$s.Dispose()
+Measure-Command { curl.exe -s http://127.0.0.1:8178/inference -F file=@hello-16k.wav -F response_format=json } | Select-Object TotalMilliseconds
+curl.exe -s http://127.0.0.1:8178/inference -F file=@hello-16k.wav -F response_format=json
+```
+
+- **Pass:** JSON whose `text` is close to the sentence.
+- Note the milliseconds.
+- Then stop the server (Ctrl+C), start it again with `ggml-small.en-q5_1.bin`, and run the last
+  two lines again. Note that time too.
+
+#### 3. Python + Piper (text-to-speech)
+
+```powershell
+winget install -e --id Python.Python.3.14
+# Close and reopen PowerShell, then:
+py -3.14 --version
+cd D:\Projects\ai-healthcare-voice-agent\local-ai
+py -3.14 -m venv piper-venv
+.\piper-venv\Scripts\python.exe -m pip install --upgrade pip
+.\piper-venv\Scripts\python.exe -m pip install "piper-tts[http]"
+New-Item -ItemType Directory -Force piper-voices | Out-Null
+cd piper-voices
+..\piper-venv\Scripts\python.exe -m piper_tts.download_voices en_US-lessac-medium
+Get-ChildItem   # en_US-lessac-medium.onnx (≈ 63 MB) + .onnx.json
+```
+
+- If a command says `No module named piper_tts`, use `piper` instead of `piper_tts` in that
+  command (older releases used that name).
+- If `pip install` fails on 3.14, use Python 3.12 instead:
+  `winget install -e --id Python.Python.3.12`, then `py -3.12` in the lines above. The research
+  shows that every wheel exists for both.
+
+Start the server (a third window; it stays open):
+
+```powershell
+cd D:\Projects\ai-healthcare-voice-agent\local-ai
+.\piper-venv\Scripts\python.exe -m piper_tts.http_server -m en_US-lessac-medium --data-dir piper-voices --host 127.0.0.1 --port 5150
+```
+
+Check it from the first window:
+
+```powershell
+cd D:\Projects\ai-healthcare-voice-agent\local-ai
+Measure-Command { Invoke-WebRequest -Uri http://127.0.0.1:5150/synthesize -Method Post -ContentType "application/json" -Body '{"text":"Thank you for calling the clinic. How can I help you today?"}' -OutFile piper-test.wav } | Select-Object TotalMilliseconds
+Start-Process piper-test.wav
+```
+
+- **Pass:** you hear the sentence in a clear voice.
+- Note the milliseconds.
+
+#### 4. RAM with everything loaded
+
+With whisper-server (small model) and Piper still running, run
+`ollama run qwen3:4b-instruct "Say hello."` once more. Then open Task Manager → **Memory**, and
+note **In use**, plus the memory of `ollama`, `whisper-server` and `python` on the Details tab.
+SQL Server stays as it is.
+
+#### 5. Report back (plain text in the chat, no secrets involved)
+
+1. `ollama --version` and the `ollama ps` line (SIZE);
+2. the time of the second `ollama run` answer (roughly);
+3. whisper: the `text` it returned, and the milliseconds for base and for small;
+4. Piper: did it sound right, and the milliseconds;
+5. the RAM figures from step 4;
+6. which Python version you ended up with, and anything that failed (the exact error text).
+
+Then say **continue**. Step 5.7 builds `STT_PROVIDER=local` on whisper-server and measures its
+latency on your machine.
+
+You can stop the servers when you are not working on the project. Close their windows, or quit
+Ollama from the tray. Nothing starts automatically except Ollama's tray app. To turn that off:
+Settings → Apps → Startup → Ollama.
 
 ## Deferred (needs paid accounts → `docs/ROADMAP.md` Phase 9)
 
