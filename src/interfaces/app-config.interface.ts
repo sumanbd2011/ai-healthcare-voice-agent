@@ -81,6 +81,11 @@ export interface TelephonyConfig {
   readonly maxMediaStreams: number;
   /** null = browser test calls are off (POST /telephony/browser-calls/token answers 503). */
   readonly voiceSdk: VoiceSdkConfig | null;
+  /**
+   * DEV_MEDIA_ECHO (development default true; refused in production): until the voice agent exists,
+   * every Media Stream plays each caller utterance back (step 5.1), so a test call can be heard.
+   */
+  readonly devMediaEcho: boolean;
 }
 
 /** Connection settings for SQL Server (only present when DATA_PROVIDER=sqlserver). */

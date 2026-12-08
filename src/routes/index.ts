@@ -22,6 +22,7 @@ import { createRealtimeDiagnosticsRouter } from "../modules/realtime/realtime.di
 import { createCallService } from "../modules/telephony/call-service.factory.js";
 import { createBrowserCallRouter } from "../modules/telephony/browser-call/browser-call.routes.js";
 import { createCallRouter } from "../modules/telephony/call.routes.js";
+import { createVoiceTestRouter } from "../modules/telephony/voice-test/voice-test.routes.js";
 import { createReadinessService } from "../services/readiness.service.js";
 import { createHealthRouter } from "./health.routes.js";
 import { systemRouter } from "./system.routes.js";
@@ -87,6 +88,8 @@ export function createApiRouter(
     apiRouter.use("/diagnostics", diagnosticsRouter);
     // The dashboard's "Test call" button (Twilio Voice JS SDK): a test tool, never in production.
     apiRouter.use("/telephony/browser-calls", createBrowserCallRouter(appConfig.telephony, authenticate));
+    // The dashboard's "Local voice test" (browser microphone → our Media Stream, no Twilio): step 5.1.
+    apiRouter.use("/telephony/voice-test", createVoiceTestRouter(appConfig.telephony, createCallService(appConfig, deps), authenticate));
   }
 
   return apiRouter;

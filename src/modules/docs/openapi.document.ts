@@ -1073,6 +1073,43 @@ export function buildOpenApiDocument(appConfig: AppConfig): JsonSchema {
           },
         },
       },
+      "/telephony/voice-test/calls": {
+        post: {
+          tags: ["Telephony"],
+          summary: "DEVELOPMENT ONLY: start a local voice test call (browser microphone, no Twilio)",
+          description: [
+            "Staff and admin only; not mounted in production (404) and not reachable through the public tunnel.",
+            "Plays Twilio's incoming-call webhook: the call is stored and broadcast on `calls.live` like a phone call",
+            "(From = `client:test_…`, a pseudonym). The answer carries what Twilio would read from our TwiML: the call ID",
+            "and a one-time stream token (2 minutes). The browser then opens `mediaPath` with `?ticket=` (POST /realtime/tickets)",
+            "and sends Twilio-shaped Media Stream events (connected, start with `customParameters` callId + streamToken, media, mark, stop).",
+            "Cache-Control: no-store. 503 when telephony is not configured.",
+          ].join("\n"),
+          security: doctorSecurity,
+          responses: {
+            201: {
+              description: "Call created",
+              content: json(
+                successEnvelope({
+                  type: "object",
+                  required: ["callId", "callSid", "accountSid", "streamToken", "mediaPath"],
+                  properties: {
+                    callId: { type: "string", format: "uuid" },
+                    callSid: { type: "string", pattern: "^CA[0-9a-f]{32}$" },
+                    accountSid: { type: "string", pattern: "^AC[0-9a-f]{32}$" },
+                    streamToken: { type: "string", description: "One-time; for the stream's `start` only. Never store or log it." },
+                    mediaPath: { type: "string", example: "/ws/v1/telephony/voice-test" },
+                  },
+                }),
+              ),
+            },
+            401: errorRef("Unauthorized"),
+            403: errorRef("Forbidden"),
+            429: errorRef("TooManyRequests"),
+            503: errorRef("ServiceUnavailable"),
+          },
+        },
+      },
       "/telephony/twilio/voice": {
         post: {
           tags: ["Telephony"],

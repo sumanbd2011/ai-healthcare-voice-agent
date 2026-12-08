@@ -167,6 +167,7 @@ describe("API docs (development)", () => {
       "/telephony/browser-calls/token",
       "/telephony/twilio/status",
       "/telephony/twilio/voice",
+      "/telephony/voice-test/calls",
       "/webhooks/{provider}",
     ]);
     const schemas = res.body.components.schemas;

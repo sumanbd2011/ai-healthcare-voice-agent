@@ -8,7 +8,7 @@ import { ERROR_CODES } from "../../../constants/error-codes.js";
 import type { TelephonyConfig, TwilioConfig } from "../../../interfaces/app-config.interface.js";
 import { readHeader } from "../../../interfaces/auth.interface.js";
 import { REQUEST_ID_HEADER, resolveRequestId } from "../../../middleware/request-context.middleware.js";
-import { AppError } from "../../../utils/app-error.js";
+import { AppError, isAppError } from "../../../utils/app-error.js";
 import { logger } from "../../../utils/logger.js";
 import { runWithRequestContext } from "../../../utils/request-context.js";
 import { CLOSE_CODES } from "../../realtime/realtime.constants.js";
@@ -46,8 +46,22 @@ export interface TwilioMediaServer {
   close(timeoutMs?: number): Promise<void>;
 }
 
+/**
+ * Decides whether an upgrade may become a Media Stream. Refuse by throwing an `AppError` (sent as
+ * the HTTP answer). Runs after the path and shutdown checks and before the capacity check.
+ */
+export type MediaUpgradeAuthorizer = (req: IncomingMessage) => void | Promise<void>;
+
 export interface TwilioMediaServerOptions {
   calls: MediaStreamCallbacks;
+  /** Default: Twilio's `/ws/v1/twilio/media`. */
+  path?: string;
+  /**
+   * Default: Twilio's rules (no Origin, `X-Twilio-Signature` over the public wss URL). The dev-only
+   * local voice test (step 5.1) plugs in a one-time ticket instead; everything after the upgrade
+   * (the protocol, `start` with the stream token, the call's state, the audio handler) is shared.
+   */
+  authorizeUpgrade?: MediaUpgradeAuthorizer;
   /** Who consumes the audio of an accepted stream (Phase 5: speech-to-text). Default: nobody. */
   handlerFactory?: MediaStreamHandlerFactory;
   startTimeoutMs?: number;
@@ -78,6 +92,24 @@ function publicWebSocketBase(publicBaseUrl: string): string {
   return publicBaseUrl.replace(/^https:/, "wss:").replace(/^http:/, "ws:");
 }
 
+/** Twilio's upgrade rules: no browser Origin (403), then `X-Twilio-Signature` over the PUBLIC wss URL (401). */
+export function twilioUpgradeAuthorizer(telephony: TelephonyConfig, twilio: TwilioConfig): MediaUpgradeAuthorizer {
+  const publicBase = publicWebSocketBase(telephony.publicBaseUrl);
+  return (req) => {
+    // Twilio is not a browser and sends no Origin. A page on some website must never stream here.
+    if (req.headers.origin !== undefined) throw AppError.forbidden("Media Streams do not accept browser connections");
+    const check = checkTwilioSignature(twilio.authToken, readHeader(req, TWILIO_SIGNATURE_HEADER), `${publicBase}${req.url ?? ""}`, [], {
+      websocket: true,
+    });
+    if (!check.valid) {
+      logger.warn("Media Stream signature rejected", { reason: check.reason });
+      throw AppError.invalidSignature();
+    }
+    // Which URL spelling Twilio signed is not documented for WebSockets: log it (step 4.5 checks).
+    logger.info("Media Stream signature verified", { signedUrl: check.matchedUrl });
+  };
+}
+
 /**
  * Twilio Media Streams at `/ws/v1/twilio/media` (noServer mode, same port as the API).
  *
@@ -94,6 +126,8 @@ export function createTwilioMediaServer(
   twilio: TwilioConfig,
   {
     calls,
+    path = TWILIO_MEDIA_PATH,
+    authorizeUpgrade: authorize = twilioUpgradeAuthorizer(telephony, twilio),
     handlerFactory,
     startTimeoutMs = MEDIA_START_TIMEOUT_MS,
     idleTimeoutMs = MEDIA_IDLE_TIMEOUT_MS,
@@ -102,13 +136,13 @@ export function createTwilioMediaServer(
 ): TwilioMediaServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MEDIA_MAX_MESSAGE_BYTES, clientTracking: false });
   const connections = new Set<StreamConnection>();
-  const publicBase = publicWebSocketBase(telephony.publicBaseUrl);
+  let pendingUpgrades = 0;
   let shuttingDown = false;
   let closePromise: Promise<void> | undefined;
 
-  function authorizeUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, requestId: string): void {
+  async function authorizeUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, requestId: string): Promise<void> {
     const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
-    if (pathname !== TWILIO_MEDIA_PATH) {
+    if (pathname !== path) {
       rejectUpgrade(socket, AppError.notFound(`No WebSocket endpoint at ${pathname}`, ERROR_CODES.ROUTE_NOT_FOUND), requestId);
       return;
     }
@@ -116,26 +150,30 @@ export function createTwilioMediaServer(
       rejectUpgrade(socket, serviceUnavailable("Server is shutting down"), requestId);
       return;
     }
-    // Twilio is not a browser and sends no Origin. A page on some website must never stream here.
-    if (req.headers.origin !== undefined) {
-      rejectUpgrade(socket, AppError.forbidden("Media Streams do not accept browser connections"), requestId);
-      return;
+    pendingUpgrades += 1;
+    try {
+      await authorize(req);
+      if (socket.destroyed) return; // the client gave up while we were checking
+      if (shuttingDown) {
+        rejectUpgrade(socket, serviceUnavailable("Server is shutting down"), requestId);
+        return;
+      }
+      // Upgrades still being authorized count too, so a burst cannot overshoot the limit.
+      if (connections.size + pendingUpgrades > telephony.maxMediaStreams) {
+        rejectUpgrade(socket, serviceUnavailable("Too many concurrent Media Streams; retry later"), requestId);
+        return;
+      }
+      wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, requestId));
+    } catch (error: unknown) {
+      if (isAppError(error) && error.isOperational) {
+        rejectUpgrade(socket, error, requestId);
+      } else {
+        logger.error("Media Stream upgrade failed", { error: error instanceof Error ? error.name : "unknown" });
+        rejectUpgrade(socket, AppError.internal(error), requestId);
+      }
+    } finally {
+      pendingUpgrades -= 1;
     }
-    const check = checkTwilioSignature(twilio.authToken, readHeader(req, TWILIO_SIGNATURE_HEADER), `${publicBase}${req.url ?? ""}`, [], {
-      websocket: true,
-    });
-    if (!check.valid) {
-      logger.warn("Media Stream signature rejected", { reason: check.reason });
-      rejectUpgrade(socket, AppError.invalidSignature(), requestId);
-      return;
-    }
-    if (connections.size >= telephony.maxMediaStreams) {
-      rejectUpgrade(socket, serviceUnavailable("Too many concurrent Media Streams; retry later"), requestId);
-      return;
-    }
-    // Which URL spelling Twilio signed is not documented for WebSockets: log it (step 4.5 checks).
-    logger.info("Media Stream signature verified", { signedUrl: check.matchedUrl });
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, requestId));
   }
 
   function onConnection(socket: WebSocket, requestId: string): void {
@@ -368,7 +406,9 @@ export function createTwilioMediaServer(
     handleUpgrade(req, socket, head) {
       socket.on("error", (error) => logger.debug("Socket error during Media Stream upgrade", { error: error.message }));
       const requestId = resolveRequestId(readHeader(req, REQUEST_ID_HEADER));
-      runWithRequestContext({ requestId, startedAt: performance.now() }, () => authorizeUpgrade(req, socket, head, requestId));
+      runWithRequestContext({ requestId, startedAt: performance.now() }, () => {
+        void authorizeUpgrade(req, socket, head, requestId);
+      });
     },
     get openStreams() {
       return connections.size;

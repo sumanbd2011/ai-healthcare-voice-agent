@@ -89,6 +89,15 @@ export class CallService implements TwilioWebhookHandlers {
    * phone, and answers <Connect><Stream> with a NEW one-time stream token (only its hash is stored).
    */
   async incomingCall(params: TwilioVoiceParams): Promise<string> {
+    const { call, streamToken } = await this.acceptIncomingCall(params);
+    return connectStream(mediaStreamUrl(this.telephony.publicBaseUrl), { callId: call.id, streamToken });
+  }
+
+  /**
+   * Everything `incomingCall` does except writing the TwiML: what the dev-only local voice test
+   * (step 5.1) calls, so its calls are stored, looked up and broadcast exactly like Twilio's.
+   */
+  async acceptIncomingCall(params: TwilioVoiceParams): Promise<{ call: CallEntity; streamToken: string }> {
     const { patientId, callerMatch } = await this.lookUpCaller(params.From);
     const streamToken = randomBytes(32).toString("base64url");
     const at = this.now();
@@ -113,7 +122,7 @@ export class CallService implements TwilioWebhookHandlers {
       ...(call.patientId === null ? {} : { patientId: call.patientId }),
     });
     this.notify(call);
-    return connectStream(mediaStreamUrl(this.telephony.publicBaseUrl), { callId: call.id, streamToken });
+    return { call, streamToken };
   }
 
   /** POST /status. Late, duplicate and backwards callbacks change nothing (call-state.ts). */

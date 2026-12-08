@@ -90,7 +90,7 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
       ticketTtlMs: env.integer("REALTIME_TICKET_TTL_MS", { defaultValue: 30_000, min: 1_000, max: 300_000 }),
     }),
     clinic: Object.freeze({ timeZone: loadClinicTimeZone(env) }),
-    telephony: loadTelephonyConfig(env, isProduction, port),
+    telephony: loadTelephonyConfig(env, nodeEnv, port),
     database: loadDatabaseConfig(env, nodeEnv),
   };
 
@@ -131,7 +131,8 @@ const TWILIO_TWIML_APP_SID_PATTERN = /^AP[0-9a-fA-F]{32}$/;
  * Development without them uses fictional placeholders, so the simulators run with no account;
  * production without them = Twilio disabled. PUBLIC_BASE_URL defaults to this server in development.
  */
-function loadTelephonyConfig(env: EnvReader, isProduction: boolean, port: number): TelephonyConfig {
+function loadTelephonyConfig(env: EnvReader, nodeEnv: Environment, port: number): TelephonyConfig {
+  const isProduction = nodeEnv === "production";
   const accountSid = env.optionalString("TWILIO_ACCOUNT_SID");
   const authToken = env.optionalSecret("TWILIO_AUTH_TOKEN", { minLength: 32 });
   if (accountSid !== undefined && !TWILIO_ACCOUNT_SID_PATTERN.test(accountSid)) {
@@ -156,6 +157,7 @@ function loadTelephonyConfig(env: EnvReader, isProduction: boolean, port: number
     twilio,
     maxMediaStreams: env.integer("TWILIO_MEDIA_MAX_STREAMS", { defaultValue: 20, min: 1, max: 1000 }),
     voiceSdk: loadVoiceSdkConfig(env, accountSid !== undefined && authToken !== null),
+    devMediaEcho: env.boolean("DEV_MEDIA_ECHO", nodeEnv === "development"),
   });
 }
 
@@ -262,6 +264,9 @@ function applyProductionChecks(env: EnvReader, appConfig: AppConfig): void {
       env.addIssue("PUBLIC_BASE_URL is required in production when Twilio is enabled and must start with https://");
     }
   }
+  if (appConfig.telephony.devMediaEcho) {
+    env.addIssue("DEV_MEDIA_ECHO is a development test tool and must not be true in production");
+  }
   const { database } = appConfig;
   if (database.provider !== "sqlserver") {
     env.addIssue("DATA_PROVIDER must be sqlserver in production (in-memory data is lost on restart)");
@@ -315,6 +320,7 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
       maxMediaStreams: appConfig.telephony.maxMediaStreams,
       // Never the API key secret: only whether browser test calls are set up.
       browserTestCalls: appConfig.telephony.voiceSdk === null ? "disabled" : "configured",
+      devMediaEcho: appConfig.telephony.devMediaEcho,
     },
     database: getLoggableDatabaseConfig(appConfig.database),
   };

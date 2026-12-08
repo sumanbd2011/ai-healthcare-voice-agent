@@ -3489,6 +3489,95 @@
         }
       }
     },
+    "/telephony/voice-test/calls": {
+      "post": {
+        "tags": [
+          "Telephony"
+        ],
+        "summary": "DEVELOPMENT ONLY: start a local voice test call (browser microphone, no Twilio)",
+        "description": "Staff and admin only; not mounted in production (404) and not reachable through the public tunnel.\nPlays Twilio's incoming-call webhook: the call is stored and broadcast on `calls.live` like a phone call\n(From = `client:test_…`, a pseudonym). The answer carries what Twilio would read from our TwiML: the call ID\nand a one-time stream token (2 minutes). The browser then opens `mediaPath` with `?ticket=` (POST /realtime/tickets)\nand sends Twilio-shaped Media Stream events (connected, start with `customParameters` callId + streamToken, media, mark, stop).\nCache-Control: no-store. 503 when telephony is not configured.",
+        "security": [
+          {
+            "devUserId": [],
+            "devUserRoles": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Call created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message",
+                    "data",
+                    "timestamp"
+                  ],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "callId",
+                        "callSid",
+                        "accountSid",
+                        "streamToken",
+                        "mediaPath"
+                      ],
+                      "properties": {
+                        "callId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "callSid": {
+                          "type": "string",
+                          "pattern": "^CA[0-9a-f]{32}$"
+                        },
+                        "accountSid": {
+                          "type": "string",
+                          "pattern": "^AC[0-9a-f]{32}$"
+                        },
+                        "streamToken": {
+                          "type": "string",
+                          "description": "One-time; for the stream's `start` only. Never store or log it."
+                        },
+                        "mediaPath": {
+                          "type": "string",
+                          "example": "/ws/v1/telephony/voice-test"
+                        }
+                      }
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/telephony/twilio/voice": {
       "post": {
         "tags": [

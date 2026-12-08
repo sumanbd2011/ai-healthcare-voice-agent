@@ -290,7 +290,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 ## Phase 5: Speech-to-Text
 
 - [x] **5.0 Decision D9:** English now; a per-provider language setting so Bangla can be added later (decided 2026-12-08).
-- [ ] **5.1 Local voice test without Twilio** (UI + API; replaces the deferred Twilio browser call as the default way to test calls)
+- [x] **5.1 Local voice test without Twilio** (UI + API; replaces the deferred Twilio browser call as the default way to test calls) (done: `docs/phase-05/step-5.1.md`; `DEV_MEDIA_ECHO` echo until the agent exists)
   - A dev-only, staff/admin-only dashboard button that captures the browser microphone (headset recommended in the UI), converts it to **8 kHz μ-law, 20 ms frames**, and sends **Twilio-shaped Media Stream events** (`connected`, `start`, `media`, `mark`, `stop`) over our own WebSocket into the same call pipeline.
   - It plays the agent's outbound audio (`media` + `mark` / `clear` from the server) back in the browser. Until there is an agent, a dev echo handler sends the caller's audio back, to prove the outbound path.
   - After the transport layer it uses **exactly the same code path** as a real Twilio call: the same call record, one-time stream token, `MediaStreamSession`, `MediaStreamHandler` hook and `calls.live` updates.

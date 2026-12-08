@@ -40,7 +40,7 @@ export interface RealtimeServerOptions {
 }
 
 /** Same-origin pages are not cross-site: their Origin host equals the Host they connect to. */
-function isSameOrigin(origin: string, host: string | undefined): boolean {
+export function isSameOrigin(origin: string, host: string | undefined): boolean {
   if (host === undefined) return false;
   try {
     return new URL(origin).host === host.toLowerCase();
