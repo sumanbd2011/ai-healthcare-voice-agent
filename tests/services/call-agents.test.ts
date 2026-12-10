@@ -72,7 +72,7 @@ function gatedProvider(script: SimulatedLlmScript = receptionistRules) {
   };
 }
 
-async function setUp(script?: SimulatedLlmScript) {
+async function setUp(script?: SimulatedLlmScript, now: () => Date = () => GOLDEN_NOW) {
   const config = loadConfig({ NODE_ENV: "test" });
   const world = await createGoldenWorld();
   const calls = new InMemoryCallRepository(new InMemoryPatientRepository());
@@ -90,7 +90,7 @@ async function setUp(script?: SimulatedLlmScript) {
     streamTokenExpiresAt: GOLDEN_NOW.toISOString(),
   });
   const repository = new InMemoryTranscriptRepository(calls, { retentionMs: 30 * 86_400_000 });
-  const transcripts = new TranscriptService({ repository, calls, publish: () => {}, redaction: "standard", retentionDays: 30, now: () => GOLDEN_NOW });
+  const transcripts = new TranscriptService({ repository, calls, publish: () => {}, redaction: "standard", retentionDays: 30, now });
   const model = gatedProvider(script);
   const changed: CallEntity[] = [];
   const agents = new CallAgents({
@@ -100,7 +100,7 @@ async function setUp(script?: SimulatedLlmScript) {
     calls,
     transcripts,
     onCallChanged: (changedCall) => changed.push(changedCall),
-    now: () => GOLDEN_NOW,
+    now,
   });
   /** What the call's STT handler does with a caller final: store it, then let the agent hear it. */
   const callerSays = (event: SttEvent) => {
@@ -154,6 +154,26 @@ describe("CallAgents: the receptionist on live calls, text mode (step 6.6)", () 
     assert.equal(all[2]?.startMs, 4500);
     assert.equal(all[2]?.agentTurn?.greeting, false);
     assert.equal(model.requests.length, 2, "greeting + one answer");
+  });
+
+  it("an agent line is placed where its words were ready: a slow greeting after what the caller said meanwhile", async () => {
+    let clock = GOLDEN_NOW.getTime();
+    const { callId, agents, model, callerSays, settle, segments } = await setUp(undefined, () => new Date(clock));
+    model.hold();
+    agents.start(callId);
+    await new Promise((resolve) => setImmediate(resolve));
+    callerSays(final(1, "Hello, is anyone there?")); // 3000-4500 ms, while the model loads
+    clock += 7_700;
+    model.release();
+    await settle();
+    assert.deepEqual(
+      (await segments()).map((s) => [s.speaker, s.startMs]),
+      [
+        ["caller", 3000],
+        ["agent", 7700],
+        ["agent", 7700],
+      ],
+    );
   });
 
   it("finals heard while a turn runs are answered together, once, in order", async () => {
@@ -233,6 +253,25 @@ describe("CallAgents: the receptionist on live calls, text mode (step 6.6)", () 
     await settle();
     assert.deepEqual((await segments()).map((s) => s.speaker), ["agent", "caller", "caller", "caller"], "stored, but not answered after the end");
     assert.equal(model.requests.length, 2);
+  });
+
+  it("warmUp loads the shared prompt prefix once (system message + tools, 1 token, nothing stored); a failure is logged by code, never thrown", async () => {
+    const { agents, model, segments } = await setUp();
+    assert.equal(typeof (await agents.warmUp()), "number");
+    assert.equal(model.requests.length, 1);
+    assert.deepEqual(model.requests[0]?.messages.map((m) => m.role), ["system"]);
+    assert.equal(model.requests[0]?.maxOutputTokens, 1);
+    assert.ok((model.requests[0]?.tools.length ?? 0) > 0);
+    assert.deepEqual(await segments(), []);
+    assert.equal(agents.size, 0);
+
+    const failing = await setUp([{ error: "provider-unavailable" }]);
+    let result: number | null = 0;
+    const logs = await captureOutput(async () => {
+      result = await failing.agents.warmUp();
+    });
+    assert.equal(result, null);
+    assert.match(logs, /Voice agent warm-up failed.*"code":"provider-unavailable"/);
   });
 
   it("an unknown call: no agent words, no error; finishAll ends every agent", async () => {

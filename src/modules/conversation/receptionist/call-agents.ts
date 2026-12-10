@@ -4,7 +4,7 @@ import type { SttEvent } from "../../speech/stt/stt.types.js";
 import type { CallEntity, CallRepository } from "../../telephony/call.repository.js";
 import { AGENT_TURN_MAX_TOOLS, type AgentTurnRecord } from "../../telephony/transcripts/agent-turn.js";
 import type { TranscriptService } from "../../telephony/transcripts/transcript.service.js";
-import type { LlmProvider } from "../llm/llm.types.js";
+import { LlmError, type LlmProvider } from "../llm/llm.types.js";
 import type { AgentTurn, CallAgent } from "./call-agent.js";
 import type { HandoffReason } from "./call-session.js";
 import { createCallAgent } from "./receptionist.factory.js";
@@ -32,6 +32,8 @@ interface LiveAgent {
   stop: AbortController;
   /** The handoff that happened during the current turn (recorded with its reply). */
   turnHandoff: HandoffReason | null;
+  /** When the agent started on this call (≈ the start of the call's audio), ms since epoch. */
+  startedAt: number;
 }
 
 /**
@@ -62,7 +64,14 @@ export class CallAgents {
 
   start(callId: string): void {
     if (this.live.has(callId)) return;
-    const state: LiveAgent = { ready: Promise.resolve(null), chain: Promise.resolve(), pending: [], stop: new AbortController(), turnHandoff: null };
+    const state: LiveAgent = {
+      ready: Promise.resolve(null),
+      chain: Promise.resolve(),
+      pending: [],
+      stop: new AbortController(),
+      turnHandoff: null,
+      startedAt: this.now().getTime(),
+    };
     this.live.set(callId, state);
     state.ready = this.create(callId, state).catch((error: unknown) => {
       logger.error("Voice agent could not start", { callId, error: error instanceof Error ? error.name : "unknown" });
@@ -78,6 +87,29 @@ export class CallAgents {
     if (event.type !== "transcript" || !event.isFinal || event.text.trim() === "") return;
     state.pending.push({ text: event.text.trim(), atMs: event.endMs });
     state.chain = state.chain.then(() => this.answerPending(callId, state));
+  }
+
+  /**
+   * Loads the model and its shared prompt prefix once at start-up (step 6.6), so the first caller is
+   * not greeted after a cold load (Ollama on this CPU: 99 s cold vs 2.5 s warm, step 6.4). A
+   * placeholder agent: nothing is stored, no tool runs. Returns the ms it took, or null (logged).
+   */
+  async warmUp(signal?: AbortSignal): Promise<number | null> {
+    const agent = createCallAgent({
+      config: this.options.config,
+      provider: this.options.provider,
+      tools: this.options.tools,
+      call: { id: "warm-up", fromNumber: "" },
+      now: this.now,
+    });
+    try {
+      const ms = await agent.warmUp(signal);
+      logger.info("Voice agent warmed up", { provider: this.options.provider.name, ms });
+      return ms;
+    } catch (error) {
+      logger.warn("Voice agent warm-up failed", { provider: this.options.provider.name, code: error instanceof LlmError ? error.code : "unknown" });
+      return null;
+    }
   }
 
   /** Resolves when the call's agent has answered everything it heard so far (nothing is aborted). */
@@ -133,11 +165,17 @@ export class CallAgents {
     await this.reply(callId, state, agent, finals.map((final) => final.text).join(" "), finals.at(-1)?.atMs ?? 0);
   }
 
-  private async reply(callId: string, state: LiveAgent, agent: CallAgent, said: string | null, atMs: number): Promise<void> {
+  /**
+   * One turn, stored at the point of the call where its words were READY: a slow model's greeting
+   * comes after what the caller said meanwhile (time since the agent started on the call), and a
+   * reply never before the words it answers (`answeredMs`, audio time).
+   */
+  private async reply(callId: string, state: LiveAgent, agent: CallAgent, said: string | null, answeredMs: number): Promise<void> {
     state.turnHandoff = null;
     try {
       const options = { signal: state.stop.signal };
       const turn = said === null ? await agent.greet(options) : await agent.respond(said, options);
+      const atMs = Math.max(answeredMs, this.now().getTime() - state.startedAt);
       this.options.transcripts.recordAgentReply(callId, { text: turn.text, atMs, turn: toAgentTurnRecord(turn, said === null, state.turnHandoff) });
     } catch (error) {
       logger.error("Voice agent turn failed", { callId, error: error instanceof Error ? error.name : "unknown" });

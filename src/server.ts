@@ -92,6 +92,10 @@ maintenance.start();
 const websockets = createWebSocketEndpoints(config, deps, { router: createAppMessageRouter(config, deps) });
 websockets.attach(server);
 
+// The voice agent on calls (AGENT_ON_CALLS): load the model now, not when the first caller waits.
+const warmUp = new AbortController();
+void websockets.callAgents?.warmUp(warmUp.signal);
+
 let isShuttingDown = false;
 
 function shutdown(signal: string, exitCode = 0): void {
@@ -99,6 +103,7 @@ function shutdown(signal: string, exitCode = 0): void {
   isShuttingDown = true;
 
   logger.info(`${signal} received. Shutting down gracefully...`);
+  warmUp.abort();
   const maintenanceStopped = maintenance.stop();
 
   // Don't let open keep-alive connections hold the process open forever.
