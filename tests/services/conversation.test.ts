@@ -82,7 +82,7 @@ describe("LLM configuration (LLM_PROVIDER, LLM_LANGUAGE, limits, CLINIC_NAME)", 
     const defaultLimits = { maxTurns: 40, maxTokens: 150_000, maxCostUsd: 0.5, maxDurationMs: 1_200_000 };
     assert.deepEqual(agent, {
       clinicName: "the clinic",
-      llm: { provider: "simulated", language: "en", maxOutputTokens: 256, maxToolRounds: 4, turnTimeoutMs: 20_000, inputUsdPerMillion: 0, outputUsdPerMillion: 0 },
+      llm: { provider: "simulated", language: "en", maxOutputTokens: 256, maxToolRounds: 4, turnTimeoutMs: 20_000, inputUsdPerMillion: 0, outputUsdPerMillion: 0, ollama: null },
       limits: defaultLimits,
     });
     const custom = loadConfig({
@@ -101,7 +101,7 @@ describe("LLM configuration (LLM_PROVIDER, LLM_LANGUAGE, limits, CLINIC_NAME)", 
     const customLimits = { maxTurns: 12, maxTokens: 50_000, maxCostUsd: 0.05, maxDurationMs: 600_000 };
     assert.deepEqual(custom.agent, {
       clinicName: "Riverside Family Clinic",
-      llm: { provider: "simulated", language: "en", maxOutputTokens: 120, maxToolRounds: 2, turnTimeoutMs: 8000, inputUsdPerMillion: 0.15, outputUsdPerMillion: 0.6 },
+      llm: { provider: "simulated", language: "en", maxOutputTokens: 120, maxToolRounds: 2, turnTimeoutMs: 8000, inputUsdPerMillion: 0.15, outputUsdPerMillion: 0.6, ollama: null },
       limits: customLimits,
     });
     assert.deepEqual(getLoggableConfig(custom)["agent"], {

@@ -1,0 +1,247 @@
+{
+  "source": "RECORDED from the local Ollama 0.40.21 /api/chat (stream: true, think: false, temperature 0) with qwen3:4b-instruct on 2026-12-10 (step 6.4). Fictional clinic data. Replayed line by line by tests/helpers/fake-ollama.ts.",
+  "description": "The same conversation after the tool result: the reply streams one token per line, then an empty done line with the counts (206 of 239 prompt tokens came from Ollama's prompt cache).",
+  "request": {
+    "model": "qwen3:4b-instruct",
+    "stream": true,
+    "think": false,
+    "options": {
+      "temperature": 0,
+      "num_predict": 120
+    },
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are a clinic receptionist on the phone. Use tools for facts."
+      },
+      {
+        "role": "user",
+        "content": "Which doctors do you have for skin problems?"
+      },
+      {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_1",
+            "function": {
+              "name": "find_doctors",
+              "arguments": {
+                "specialization": "dermatology"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_name": "find_doctors",
+        "tool_call_id": "call_1",
+        "content": "{\"doctors\":[{\"name\":\"Dr. Omar Faruk\",\"acceptingNewPatients\":true}]}"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "find_doctors",
+          "description": "Finds doctors by specialization.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "specialization": {
+                "type": "string",
+                "enum": [
+                  "dermatology",
+                  "cardiology"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    ]
+  },
+  "lines": [
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:41.3707564Z",
+      "message": {
+        "role": "assistant",
+        "content": "We"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:41.4859076Z",
+      "message": {
+        "role": "assistant",
+        "content": " have"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:41.6040798Z",
+      "message": {
+        "role": "assistant",
+        "content": " Dr"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:41.7326043Z",
+      "message": {
+        "role": "assistant",
+        "content": "."
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:41.8767884Z",
+      "message": {
+        "role": "assistant",
+        "content": " Omar"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:42.0044467Z",
+      "message": {
+        "role": "assistant",
+        "content": " Far"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:42.1345857Z",
+      "message": {
+        "role": "assistant",
+        "content": "uk"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:42.2662824Z",
+      "message": {
+        "role": "assistant",
+        "content": " for"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:42.4100515Z",
+      "message": {
+        "role": "assistant",
+        "content": " skin"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:42.5416563Z",
+      "message": {
+        "role": "assistant",
+        "content": " problems"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:42.6802266Z",
+      "message": {
+        "role": "assistant",
+        "content": "."
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:42.809583Z",
+      "message": {
+        "role": "assistant",
+        "content": " He"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:42.9439716Z",
+      "message": {
+        "role": "assistant",
+        "content": " is"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:43.0605147Z",
+      "message": {
+        "role": "assistant",
+        "content": " currently"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:43.1872846Z",
+      "message": {
+        "role": "assistant",
+        "content": " accepting"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:43.3376274Z",
+      "message": {
+        "role": "assistant",
+        "content": " new"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:43.4773477Z",
+      "message": {
+        "role": "assistant",
+        "content": " patients"
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:43.6299113Z",
+      "message": {
+        "role": "assistant",
+        "content": "."
+      },
+      "done": false
+    },
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:43.7797129Z",
+      "message": {
+        "role": "assistant",
+        "content": ""
+      },
+      "done": true,
+      "done_reason": "stop",
+      "total_duration": 3722456500,
+      "load_duration": 10998800,
+      "prompt_eval_count": 239,
+      "prompt_eval_cached_count": 206,
+      "prompt_eval_duration": 1294180000,
+      "eval_count": 19,
+      "eval_duration": 2409065000
+    }
+  ]
+}

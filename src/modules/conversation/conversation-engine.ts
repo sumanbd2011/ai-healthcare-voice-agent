@@ -127,6 +127,29 @@ export class ConversationEngine {
     this.outputGuard = outputGuard;
   }
 
+  /**
+   * Warms the provider for this conversation: one request with the system prompt and the tool
+   * definitions, answered with a single token and thrown away. A local model is loaded and its prompt
+   * cache then holds the long fixed prefix every call shares (measured at 6.4: the first request of a
+   * cold qwen3:4b took 99 s, the same request warm 2.4 s). Nothing is added to the conversation.
+   * Returns the time it took (ms). Errors are thrown as they are (the caller decides).
+   */
+  async prefill(conversation: Conversation, signal?: AbortSignal): Promise<number> {
+    const startedAt = this.now();
+    const [system] = conversation.messages;
+    const stream = this.provider.stream({
+      messages: system === undefined ? [] : [system],
+      tools: this.tools.definitions,
+      language: this.language,
+      maxOutputTokens: 1,
+      ...(signal === undefined ? {} : { signal }),
+    });
+    for await (const event of stream) {
+      if (event.type === "done") break;
+    }
+    return Math.round(this.now() - startedAt);
+  }
+
   /** `userText` null = the agent speaks first (the greeting when the call is answered). */
   async respond(conversation: Conversation, userText: string | null, { signal, onText }: RespondOptions = {}): Promise<TurnResult> {
     const startedAt = this.now();

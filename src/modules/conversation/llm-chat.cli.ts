@@ -74,14 +74,27 @@ const turn = async (said: string | null): Promise<void> => {
 };
 
 const terminal = createInterface({ input: process.stdin, output: process.stdout, prompt: "You:   " });
+// Piped input can end while a (slow, local) turn is still running: prompting a closed interface throws.
+let inputEnded = false;
+terminal.on("close", () => {
+  inputEnded = true;
+});
+const promptAgain = () => {
+  if (!inputEnded) terminal.prompt();
+};
+// Created BEFORE the warm-up and the greeting: lines typed or piped while a slow turn runs are queued, not lost
+// (readline's iterator only starts listening when it is created).
+const lines = terminal[Symbol.asyncIterator]();
+process.stdout.write("Loading the model and its prompt cache … ");
+console.log(`ready in ${((await agent.warmUp()) / 1000).toFixed(1)} s.\n`);
 await turn(null);
-terminal.prompt();
-for await (const raw of terminal) {
-  const line = raw.trim();
+promptAgain();
+for (let next = await lines.next(); next.done !== true; next = await lines.next()) {
+  const line = next.value.trim();
   if (line === "" || line === "/quit") break;
   if (!process.stdin.isTTY) console.log(line); // piped input: show what "you" said
   await turn(line);
-  terminal.prompt();
+  promptAgain();
 }
 terminal.close();
 const { turns, inputTokens, outputTokens, costUsd } = agent.usage;

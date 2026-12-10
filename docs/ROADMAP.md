@@ -332,7 +332,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - limits on tokens, cost, turns and time per call;
   - tool calls are logged without PHI;
   - card numbers read out in groups (split over several finals, each too short to look like a card; Phase 5 review finding 4): redaction across consecutive finals, and the agent never asks for card details.
-- [ ] **6.4 Local LLM adapter: Ollama** (`LLM_PROVIDER=ollama`): streaming chat + tool calls; measured latency (time to first token, tokens/s) on this machine.
+- [x] **6.4 Local LLM adapter: Ollama** (`LLM_PROVIDER=ollama`): streaming chat + tool calls; measured latency (time to first token, tokens/s) on this machine. (done: `docs/phase-06/step-6.4.md`; NDJSON streaming adapter (temperature 0, think off, abort on early stop, coded errors), `language-model` readiness check, recorded fixtures + fake server, warm-up (`prefill`); measured with the full receptionist (2,629-token prefix): cold first request 99 s, warm-up 104 s, then greeting first text 2.5 s, plain turn 4 s, tool turn 18 s first text; prompt read ≈ 27–31 tok/s, generation ≈ 7–8 tok/s; 60 s turn timeout default with Ollama; local = development, 1.5 s target needs 6.5 / 9.4)
 - [ ] **6.5 OpenAI streaming adapter + evaluation harness** (`LLM_PROVIDER=openai`), tested against recorded/simulated OpenAI responses:
   - golden conversation tests run against the simulated LLM and (optionally) Ollama;
   - the live evaluation → Phase 9.4.

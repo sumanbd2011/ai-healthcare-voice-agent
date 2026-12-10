@@ -16,6 +16,7 @@ import type {
   DatabaseConfig,
   DeepgramConfig,
   LocalSttConfig,
+  OllamaConfig,
   SpeechConfig,
   SqlServerConfig,
   SttConfig,
@@ -257,9 +258,11 @@ function loadAgentConfig(env: EnvReader, isProduction: boolean): AgentConfig {
       language,
       maxOutputTokens: env.integer("LLM_MAX_OUTPUT_TOKENS", { defaultValue: 256, min: 32, max: 4096 }),
       maxToolRounds: env.integer("LLM_MAX_TOOL_ROUNDS", { defaultValue: 4, min: 1, max: 10 }),
-      turnTimeoutMs: env.integer("LLM_TURN_TIMEOUT_MS", { defaultValue: 20_000, min: 2_000, max: 120_000 }),
+      // A CPU model needs ~20 s for a turn with a tool round (measured at 6.4); a cloud model ~2 s.
+      turnTimeoutMs: env.integer("LLM_TURN_TIMEOUT_MS", { defaultValue: provider === "ollama" ? 60_000 : 20_000, min: 2_000, max: 120_000 }),
       inputUsdPerMillion: env.decimal("LLM_INPUT_USD_PER_MILLION", { defaultValue: 0, min: 0, max: 1000 }),
       outputUsdPerMillion: env.decimal("LLM_OUTPUT_USD_PER_MILLION", { defaultValue: 0, min: 0, max: 1000 }),
+      ollama: provider === "ollama" ? loadOllamaConfig(env) : null,
     }),
     limits: Object.freeze({
       maxTurns: env.integer("AGENT_MAX_TURNS", { defaultValue: 40, min: 1, max: 500 }),
@@ -268,6 +271,30 @@ function loadAgentConfig(env: EnvReader, isProduction: boolean): AgentConfig {
       maxDurationMs: env.integer("AGENT_MAX_CALL_MS", { defaultValue: 20 * 60_000, min: 60_000, max: 4 * 60 * 60_000 }),
     }),
   });
+}
+
+const OLLAMA_MODEL_PATTERN = /^[a-z0-9][a-z0-9._:/-]{0,127}$/i;
+/** Ollama's keep_alive: a duration ("30m", "1h", "300s") or -1 (keep loaded). */
+const OLLAMA_KEEP_ALIVE_PATTERN = /^(?:-1|0|\d{1,6}(?:ms|s|m|h))$/;
+
+/** LLM_PROVIDER=ollama: a local model; the conversation (PHI) stays on loopback or goes over TLS. */
+function loadOllamaConfig(env: EnvReader): OllamaConfig {
+  const url = env.string("OLLAMA_URL", "http://127.0.0.1:11434");
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(url);
+  } catch {
+    parsed = null;
+  }
+  const staysPrivate = parsed !== null && (parsed.protocol === "https:" || (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.hostname)));
+  if (parsed === null || !staysPrivate || parsed.search !== "" || parsed.username !== "" || parsed.password !== "" || !["", "/"].includes(parsed.pathname)) {
+    env.addIssue("OLLAMA_URL must be an https:// URL, or http:// to a loopback host (127.0.0.1, localhost, [::1]), without a path, query string or credentials");
+  }
+  const model = env.string("OLLAMA_MODEL", "qwen3:4b-instruct");
+  if (!OLLAMA_MODEL_PATTERN.test(model)) env.addIssue('OLLAMA_MODEL must be an Ollama model name such as "qwen3:4b-instruct"');
+  const keepAlive = env.string("OLLAMA_KEEP_ALIVE", "30m");
+  if (!OLLAMA_KEEP_ALIVE_PATTERN.test(keepAlive)) env.addIssue('OLLAMA_KEEP_ALIVE must be a duration such as "30m", "1h" or "300s" (or -1)');
+  return Object.freeze({ url, model, keepAlive });
 }
 
 const DEEPGRAM_MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{0,63}$/;
@@ -494,6 +521,9 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
       inputUsdPerMillion: appConfig.agent.llm.inputUsdPerMillion,
       outputUsdPerMillion: appConfig.agent.llm.outputUsdPerMillion,
       limits: appConfig.agent.limits,
+      ...(appConfig.agent.llm.ollama === null
+        ? {}
+        : { ollama: { host: new URL(appConfig.agent.llm.ollama.url).host, model: appConfig.agent.llm.ollama.model, keepAlive: appConfig.agent.llm.ollama.keepAlive } }),
     },
     database: getLoggableDatabaseConfig(appConfig.database),
   };

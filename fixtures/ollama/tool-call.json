@@ -1,0 +1,76 @@
+{
+  "source": "RECORDED from the local Ollama 0.40.21 /api/chat (stream: true, think: false, temperature 0) with qwen3:4b-instruct on 2026-12-10 (step 6.4). Fictional clinic data. Replayed line by line by tests/helpers/fake-ollama.ts.",
+  "description": "The caller asks for a skin doctor; the model answers with one find_doctors tool call, whole, in the single done line (done_reason stays \"stop\").",
+  "request": {
+    "model": "qwen3:4b-instruct",
+    "stream": true,
+    "think": false,
+    "options": {
+      "temperature": 0,
+      "num_predict": 120
+    },
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are a clinic receptionist on the phone. Use tools for facts."
+      },
+      {
+        "role": "user",
+        "content": "Which doctors do you have for skin problems?"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "find_doctors",
+          "description": "Finds doctors by specialization.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "specialization": {
+                "type": "string",
+                "enum": [
+                  "dermatology",
+                  "cardiology"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    ]
+  },
+  "lines": [
+    {
+      "model": "qwen3:4b-instruct",
+      "created_at": "2026-12-10T08:52:30.0642749Z",
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "se8MfIzWdWiWNmi6H8MluPq3gFHiIFf0",
+            "function": {
+              "index": 0,
+              "name": "find_doctors",
+              "arguments": {
+                "specialization": "dermatology"
+              }
+            }
+          }
+        ]
+      },
+      "done": true,
+      "done_reason": "stop",
+      "total_duration": 17514583900,
+      "load_duration": 8235689200,
+      "prompt_eval_count": 183,
+      "prompt_eval_cached_count": 0,
+      "prompt_eval_duration": 5960588000,
+      "eval_count": 24,
+      "eval_duration": 3287840000
+    }
+  ]
+}

@@ -32,6 +32,7 @@ import { ConnectionManager } from "./modules/realtime/connection-manager.js";
 import { SqlServerRealtimeTicketStore } from "./modules/realtime/realtime-ticket.sqlserver.store.js";
 import { InMemoryRealtimeTicketStore, type RealtimeTicketStore } from "./modules/realtime/realtime-ticket.store.js";
 import { createLocalSttHealthCheck } from "./modules/speech/stt/local/whisper-client.js";
+import { createOllamaHealthCheck } from "./modules/conversation/llm/ollama/ollama-llm.provider.js";
 import { createSttProvider } from "./modules/speech/stt/stt-provider.factory.js";
 import { createLlmProvider } from "./modules/conversation/llm/llm-provider.factory.js";
 import type { LlmProvider } from "./modules/conversation/llm/llm.types.js";
@@ -128,6 +129,7 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
   if (database !== null) healthChecks.push(createDatabaseHealthCheck(database));
   // A voice agent that cannot hear is not ready: the local STT server is a dependency like the database.
   if (appConfig.speech.local !== null) healthChecks.push(createLocalSttHealthCheck(appConfig.speech.local.url));
+  if (appConfig.agent.llm.ollama !== null) healthChecks.push(createOllamaHealthCheck(appConfig.agent.llm.ollama));
 
   return {
     database,

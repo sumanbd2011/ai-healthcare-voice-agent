@@ -84,6 +84,11 @@ export class CallAgent {
     return { ...this.spent };
   }
 
+  /** See `ConversationEngine.prefill`: loads a local model and caches the shared prompt prefix. Returns ms. */
+  async warmUp(signal?: AbortSignal): Promise<number> {
+    return this.engine.prefill(this.conversation, signal);
+  }
+
   /** The agent speaks first when the call is answered. */
   async greet(options: RespondOptions = {}): Promise<AgentTurn> {
     return this.ask(null, options);

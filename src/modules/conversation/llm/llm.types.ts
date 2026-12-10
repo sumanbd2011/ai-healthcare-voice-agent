@@ -96,10 +96,13 @@ export type LlmErrorCode = (typeof LLM_ERROR_CODES)[number];
 export class LlmError extends Error {
   override readonly name = "LlmError";
   readonly code: LlmErrorCode;
+  /** Fixed text written by us (e.g. "HTTP_404", "MODEL_MISSING"), never the provider's message. */
+  readonly detail: string | null;
 
-  constructor(code: LlmErrorCode) {
-    super(`LLM request failed: ${code}`);
+  constructor(code: LlmErrorCode, detail: string | null = null) {
+    super(`LLM request failed: ${code}${detail === null ? "" : ` (${detail})`}`);
     this.code = code;
+    this.detail = detail;
   }
 }
 

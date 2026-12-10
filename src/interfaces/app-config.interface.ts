@@ -170,8 +170,18 @@ export interface SpeechConfig {
 }
 
 /** The conversation model (Phase 6). */
+/** LLM_PROVIDER=ollama (step 6.4). */
+export interface OllamaConfig {
+  /** OLLAMA_URL (default http://127.0.0.1:11434): https, or plain http only to a loopback host (the conversation is PHI). */
+  readonly url: string;
+  /** OLLAMA_MODEL (default qwen3:4b-instruct, decision D10). */
+  readonly model: string;
+  /** OLLAMA_KEEP_ALIVE (default 30m): how long Ollama keeps the model loaded after a request. */
+  readonly keepAlive: string;
+}
+
 export interface LlmConfig {
-  /** LLM_PROVIDER: none | simulated (Ollama in 6.4, OpenAI in 6.5). */
+  /** LLM_PROVIDER: none | simulated | ollama (OpenAI in 6.5). */
   readonly provider: LlmProviderName;
   /** LLM_LANGUAGE (BCP 47, default en): one the provider supports (D9). */
   readonly language: string;
@@ -179,12 +189,14 @@ export interface LlmConfig {
   readonly maxOutputTokens: number;
   /** LLM_MAX_TOOL_ROUNDS (default 4): tool rounds per turn before the fallback reply. */
   readonly maxToolRounds: number;
-  /** LLM_TURN_TIMEOUT_MS (default 20000): one whole turn, every model request and tool call included. */
+  /** LLM_TURN_TIMEOUT_MS (default 20000; 60000 with ollama): one whole turn, every model request and tool call included. */
   readonly turnTimeoutMs: number;
   /** LLM_INPUT_USD_PER_MILLION (default 0: local/simulated cost nothing): price of a million prompt tokens. */
   readonly inputUsdPerMillion: number;
   /** LLM_OUTPUT_USD_PER_MILLION (default 0): price of a million generated tokens. */
   readonly outputUsdPerMillion: number;
+  /** null unless LLM_PROVIDER=ollama. */
+  readonly ollama: OllamaConfig | null;
 }
 
 /** Per-call guardrails (step 6.3): reaching one hands the call to staff. Checked before each turn. */
