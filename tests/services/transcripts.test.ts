@@ -2,15 +2,16 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { captureOutput } from "../helpers/capture-output.js";
+import { withFakeTime } from "../helpers/fake-time.js";
 import { loadConfig } from "../../src/config/index.js";
 import { createChannelAuthorizer } from "../../src/modules/realtime/channel-authorization.js";
 import type { AuthenticatedUser } from "../../src/interfaces/auth.interface.js";
 import { InMemoryPatientRepository } from "../../src/modules/patients/patient.repository.js";
 import type { SttEvent } from "../../src/modules/speech/stt/stt.types.js";
 import { InMemoryCallRepository } from "../../src/modules/telephony/call.repository.js";
-import { passesLuhn, redactTranscript } from "../../src/modules/telephony/transcripts/transcript-redaction.js";
+import { endsWithDigits, passesLuhn, redactCardsAcross, redactTranscript, startsWithDigits } from "../../src/modules/telephony/transcripts/transcript-redaction.js";
 import { InMemoryTranscriptRepository, type NewTranscriptSegment } from "../../src/modules/telephony/transcripts/transcript.repository.js";
-import { TranscriptService, type TranscriptLiveMessage } from "../../src/modules/telephony/transcripts/transcript.service.js";
+import { CARD_HOLD_MS, TranscriptService, type TranscriptLiveMessage } from "../../src/modules/telephony/transcripts/transcript.service.js";
 import { AppError } from "../../src/utils/app-error.js";
 
 describe("Transcript redaction (TRANSCRIPT_REDACTION)", () => {
@@ -264,5 +265,63 @@ describe("TranscriptService.read: audited, fail closed", () => {
     );
     await assert.rejects(failing.service.read(failing.callId, { afterSequence: 0, limit: 10 }, staff), /audit table unavailable/);
     assert.equal(read, false, "the transcript is not even read when the audit fails");
+  });
+});
+
+describe("Card numbers read in groups over several finals (step 6.3)", () => {
+  it("redactCardsAcross joins digit groups across finals (punctuation at the edges allowed), only for Luhn-valid 13-19 digits", () => {
+    assert.deepEqual(redactCardsAcross(["My card is 4111 1111", "1111 1111."]), [
+      { text: "My card is [card number]", redactions: 1 },
+      { text: "[card number].", redactions: 1 },
+    ]);
+    assert.deepEqual(redactCardsAcross(["4111", "1111,", "1111", "1111 thanks"]).map((r) => r.text), ["[card number]", "[card number],", "[card number]", "[card number] thanks"]);
+    // One final with commas between the groups (the per-final pattern only allows spaces and hyphens).
+    assert.deepEqual(redactCardsAcross(["It's 4111, 1111, 1111, 1111."]), [{ text: "It's [card number].", redactions: 1 }]);
+    // Not a card: fails Luhn, too short, or words between the groups.
+    assert.deepEqual(redactCardsAcross(["4111 1111", "1111 1112"]).map((r) => r.redactions), [0, 0]);
+    assert.deepEqual(redactCardsAcross(["My number is 01711", "000111"]).map((r) => r.redactions), [0, 0]);
+    assert.deepEqual(redactCardsAcross(["4111 1111 and", "1111 1111"]).map((r) => r.redactions), [0, 0]);
+    assert.equal(endsWithDigits("ends 4111."), true);
+    assert.equal(endsWithDigits("4111 thanks"), false);
+    assert.equal(startsWithDigits(" 1111"), true);
+    assert.equal(startsWithDigits("and 1111"), false);
+  });
+
+  it("a final ending in digits waits for the next; the whole run is stored redacted, in order", async () => {
+    const { callId, repository, service, published } = await setUp();
+    service.handleSttEvent(callId, final(1, "My card is 4111 1111"));
+    service.handleSttEvent(callId, final(2, "1111 1111."));
+    service.handleSttEvent(callId, final(3, "Can I pay at the clinic?"));
+    await service.settle(callId);
+    assert.deepEqual(
+      (await repository.findAfter(callId, 0, 10)).map((s) => [s.sequence, s.text, s.redactions]),
+      [
+        [1, "My card is [card number]", 1],
+        [2, "[card number].", 1],
+        [3, "Can I pay at the clinic?", 0],
+      ],
+    );
+    // Nothing unredacted was ever broadcast either.
+    assert.equal(JSON.stringify(published).includes("4111"), false);
+  });
+
+  it("a held final is stored when the next final does not continue the number, or after CARD_HOLD_MS, or when the call settles", async () => {
+    await withFakeTime(async (clock) => {
+      const { callId, repository, service } = await setUp();
+      service.handleSttEvent(callId, final(1, "Born 1985"));
+      service.handleSttEvent(callId, final(2, "and I need Tuesday"));
+      await clock.advance(1);
+      assert.deepEqual((await repository.findAfter(callId, 0, 10)).map((s) => s.text), ["Born 1985", "and I need Tuesday"]);
+
+      service.handleSttEvent(callId, final(3, "Room 12"));
+      await clock.advance(CARD_HOLD_MS - 1);
+      assert.equal((await repository.findAfter(callId, 2, 10)).length, 0);
+      await clock.advance(1);
+      assert.deepEqual((await repository.findAfter(callId, 2, 10)).map((s) => s.text), ["Room 12"]);
+
+      service.handleSttEvent(callId, final(4, "My number is 4111"));
+      await clock.run(service.settle(callId));
+      assert.deepEqual((await repository.findAfter(callId, 3, 10)).map((s) => s.text), ["My number is 4111"]);
+    });
   });
 });

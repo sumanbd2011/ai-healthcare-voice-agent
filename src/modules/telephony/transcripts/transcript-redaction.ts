@@ -45,6 +45,91 @@ export function passesLuhn(digits: string): boolean {
   return sum % 10 === 0;
 }
 
+/** Between two digit groups inside one final: "4111 1111", "4111, 1111", "4111-1111", "4111. 1111". */
+const GROUP_SEPARATOR = /^[ ,.-]{1,3}$/;
+/** What may follow a final's last group / precede the next final's first group (STT adds punctuation). */
+const EDGE = /^[\s,.]*$/;
+
+/** Does this final end with a group of digits (a card being read may go on in the next final)? */
+export function endsWithDigits(text: string): boolean {
+  return /\d[\s,.]*$/.test(text);
+}
+
+/** Does this final start with a group of digits (possibly the rest of the previous final's number)? */
+export function startsWithDigits(text: string): boolean {
+  return /^[\s,.]*\d/.test(text);
+}
+
+/**
+ * Card numbers read in groups over several CONSECUTIVE finals ("4111 1111" … "1111 1111"), each
+ * too short to look like a card on its own. The digit groups of all the texts are joined where only
+ * separators lie between them (across a final boundary: only trailing/leading punctuation); every
+ * stretch of joined groups with 13–19 digits that passes the Luhn check becomes "[card number]" in
+ * each final it touches. Run it on texts that `redactTranscript` has already handled; with one text
+ * it also catches groups written with commas or periods ("4111, 1111, …").
+ */
+export function redactCardsAcross(texts: readonly string[]): RedactedText[] {
+  interface Group {
+    final: number;
+    start: number;
+    end: number;
+    digits: string;
+  }
+  const groups: Group[] = [];
+  texts.forEach((text, final) => {
+    for (const match of text.matchAll(/\d+/g)) groups.push({ final, start: match.index, end: match.index + match[0].length, digits: match[0] });
+  });
+  const textOf = (group: Group) => texts[group.final] ?? "";
+  const joined = (a: Group, b: Group): boolean =>
+    a.final === b.final
+      ? GROUP_SEPARATOR.test(textOf(a).slice(a.end, b.start))
+      : b.final === a.final + 1 && EDGE.test(textOf(a).slice(a.end)) && EDGE.test(textOf(b).slice(0, b.start));
+
+  const marked = new Set<number>();
+  /** In groups[from..to) (all joined), mark the longest card-shaped stretch from each start, left to right. */
+  const markCards = (from: number, to: number) => {
+    let start = from;
+    while (start < to) {
+      let digits = "";
+      let last = -1;
+      for (let index = start; index < to; index += 1) {
+        digits += groups[index]?.digits ?? "";
+        if (digits.length > 19) break;
+        if (digits.length >= 13 && passesLuhn(digits)) last = index;
+      }
+      if (last < 0) {
+        start += 1;
+        continue;
+      }
+      for (let index = start; index <= last; index += 1) marked.add(index);
+      start = last + 1;
+    }
+  };
+  let runStart = 0;
+  for (let index = 1; index <= groups.length; index += 1) {
+    const previous = groups[index - 1];
+    const current = groups[index];
+    if (previous !== undefined && current !== undefined && joined(previous, current)) continue;
+    markCards(runStart, index);
+    runStart = index;
+  }
+
+  return texts.map((text, final) => {
+    // Marked groups of this final, merged when they are next to each other, replaced from the end.
+    const spans: { start: number; end: number }[] = [];
+    groups.forEach((group, index) => {
+      if (group.final !== final || !marked.has(index)) return;
+      const last = spans.at(-1);
+      const previous = groups[index - 1];
+      if (last !== undefined && previous !== undefined && marked.has(index - 1) && previous.final === final) last.end = group.end;
+      else spans.push({ start: group.start, end: group.end });
+    });
+    let result = text;
+    for (const span of [...spans].reverse()) result = `${result.slice(0, span.start)}[card number]${result.slice(span.end)}`;
+    return { text: result, redactions: spans.length };
+  });
+}
+
 export function redactTranscript(text: string, mode: TranscriptRedactionMode, { interim = false }: { interim?: boolean } = {}): RedactedText {
   let redactions = 0;
   let result = text.replace(CARD_CANDIDATE, (match) => {

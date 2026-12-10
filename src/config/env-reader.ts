@@ -65,6 +65,19 @@ export class EnvReader {
     return parsed;
   }
 
+  /** A plain decimal number ("0.15", "2"): no exponent, no hex, no blank (Number() would accept all three). */
+  decimal(name: string, { defaultValue, min, max }: { defaultValue: number; min: number; max: number }): number {
+    const value = this.raw(name);
+    if (value === undefined) return defaultValue;
+
+    const parsed = /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value) : Number.NaN;
+    if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+      this.issues.push(`${name} must be a number between ${min} and ${max}`);
+      return defaultValue;
+    }
+    return parsed;
+  }
+
   /** `true` or `false` (case-insensitive). Anything else is an issue, so typos like "ture" never pass silently. */
   boolean(name: string, defaultValue: boolean): boolean {
     const value = this.raw(name)?.toLowerCase();

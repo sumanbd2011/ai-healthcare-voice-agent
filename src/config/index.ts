@@ -258,6 +258,14 @@ function loadAgentConfig(env: EnvReader, isProduction: boolean): AgentConfig {
       maxOutputTokens: env.integer("LLM_MAX_OUTPUT_TOKENS", { defaultValue: 256, min: 32, max: 4096 }),
       maxToolRounds: env.integer("LLM_MAX_TOOL_ROUNDS", { defaultValue: 4, min: 1, max: 10 }),
       turnTimeoutMs: env.integer("LLM_TURN_TIMEOUT_MS", { defaultValue: 20_000, min: 2_000, max: 120_000 }),
+      inputUsdPerMillion: env.decimal("LLM_INPUT_USD_PER_MILLION", { defaultValue: 0, min: 0, max: 1000 }),
+      outputUsdPerMillion: env.decimal("LLM_OUTPUT_USD_PER_MILLION", { defaultValue: 0, min: 0, max: 1000 }),
+    }),
+    limits: Object.freeze({
+      maxTurns: env.integer("AGENT_MAX_TURNS", { defaultValue: 40, min: 1, max: 500 }),
+      maxTokens: env.integer("AGENT_MAX_CALL_TOKENS", { defaultValue: 150_000, min: 1_000, max: 5_000_000 }),
+      maxCostUsd: env.decimal("AGENT_MAX_CALL_COST_USD", { defaultValue: 0.5, min: 0, max: 100 }),
+      maxDurationMs: env.integer("AGENT_MAX_CALL_MS", { defaultValue: 20 * 60_000, min: 60_000, max: 4 * 60 * 60_000 }),
     }),
   });
 }
@@ -483,6 +491,9 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
       maxOutputTokens: appConfig.agent.llm.maxOutputTokens,
       maxToolRounds: appConfig.agent.llm.maxToolRounds,
       turnTimeoutMs: appConfig.agent.llm.turnTimeoutMs,
+      inputUsdPerMillion: appConfig.agent.llm.inputUsdPerMillion,
+      outputUsdPerMillion: appConfig.agent.llm.outputUsdPerMillion,
+      limits: appConfig.agent.limits,
     },
     database: getLoggableDatabaseConfig(appConfig.database),
   };

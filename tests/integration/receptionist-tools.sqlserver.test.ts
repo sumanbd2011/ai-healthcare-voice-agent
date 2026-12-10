@@ -68,7 +68,7 @@ describe("Receptionist tools on SQL Server (VoiceAgentTest)", { skip: integratio
     });
 
     const deps = createReceptionistToolDeps(
-      { clinic: { timeZone: "Asia/Dhaka" }, agent: { clinicName: "Riverside Clinic", llm: { provider: "simulated", language: "en", maxOutputTokens: 256, maxToolRounds: 4, turnTimeoutMs: 20_000 } } },
+      { clinic: { timeZone: "Asia/Dhaka" }, agent: { clinicName: "Riverside Clinic" } },
       { doctorRepository, availabilityRepository, appointmentRepository, patientRepository },
       () => NOW,
     );

@@ -5,7 +5,7 @@ import { logger } from "../../../utils/logger.js";
 import { getRequestContext } from "../../../utils/request-context.js";
 import type { SttEvent } from "../../speech/stt/stt.types.js";
 import type { CallRepository } from "../call.repository.js";
-import { redactTranscript, type TranscriptRedactionMode } from "./transcript-redaction.js";
+import { endsWithDigits, redactCardsAcross, redactTranscript, startsWithDigits, type TranscriptRedactionMode } from "./transcript-redaction.js";
 import { TRANSCRIPT_TEXT_MAX, type TranscriptRepository, type TranscriptSpeaker } from "./transcript.repository.js";
 import {
   toTranscriptSegmentResponse,
@@ -24,6 +24,23 @@ function cutText(text: string, max: number): string {
   const cut = text.slice(0, max);
   const last = cut.charCodeAt(cut.length - 1);
   return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}
+
+/**
+ * How long a final that ends in digits waits for the next one (step 6.3): people pause about a
+ * second between the groups of a card number, and a local STT final comes ~2 s after speech ends.
+ */
+export const CARD_HOLD_MS = 4000;
+/** At most this many finals in one held run (a 19-digit card read two digits at a time is 10). */
+export const MAX_HELD_FINALS = 10;
+
+interface HeldFinal {
+  event: Extract<SttEvent, { type: "transcript" }>;
+  speaker: TranscriptSpeaker;
+  /** Already redacted on its own (`redactTranscript`), not cut yet. */
+  text: string;
+  redactions: number;
+  createdAt: string;
 }
 
 /** What the live channel carries (`calls.transcript.<callId>`), droppable: clients re-read the REST page after subscribing. */
@@ -59,6 +76,8 @@ export class TranscriptService {
   private readonly now: () => Date;
   /** The last pending write per call (so finals are stored in order). */
   private readonly writes = new Map<string, Promise<void>>();
+  /** Finals ending in digits, held back per call until the next final shows whether a card number goes on. */
+  private readonly held = new Map<string, { finals: HeldFinal[]; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(options: TranscriptServiceOptions) {
     this.repository = options.repository;
@@ -123,18 +142,54 @@ export class TranscriptService {
     if (event.type !== "transcript") return;
     // Bounded work on whatever a provider sends, then the column's limit once the markers are in.
     const redacted = redactTranscript(event.text.slice(0, 2 * TRANSCRIPT_TEXT_MAX), this.redaction, { interim: !event.isFinal });
-    const text = cutText(redacted.text, TRANSCRIPT_TEXT_MAX);
-    const redactions = redacted.redactions;
     if (!event.isFinal) {
       // Whole milliseconds, like the stored finals (the API documents integers).
       const startMs = Math.max(0, Math.round(event.startMs));
+      const text = cutText(redacted.text, TRANSCRIPT_TEXT_MAX);
       this.publish(callId, {
         event: "transcript.interim",
         interim: { callId, segment: event.segment, speaker, text, startMs, endMs: Math.max(startMs, Math.round(event.endMs)) },
       });
       return;
     }
-    const createdAt = this.now().toISOString();
+    const final: HeldFinal = { event, speaker, text: redacted.text, redactions: redacted.redactions, createdAt: this.now().toISOString() };
+    // A card number read in groups spreads over several finals: a final ending in digits waits for
+    // the next one; the run is redacted as a whole (redactCardsAcross) and only then stored.
+    const run = this.held.get(callId);
+    const continues =
+      run !== undefined && run.finals.length < MAX_HELD_FINALS && run.finals[0]?.speaker === speaker && startsWithDigits(final.text);
+    if (run !== undefined && !continues) this.release(callId);
+    const finals = continues ? [...run.finals, final] : [final];
+    if (run !== undefined) clearTimeout(run.timer);
+    if (endsWithDigits(final.text)) {
+      const timer = setTimeout(() => this.release(callId), CARD_HOLD_MS);
+      timer.unref?.();
+      this.held.set(callId, { finals, timer });
+      return;
+    }
+    this.held.delete(callId);
+    this.store(callId, finals);
+  }
+
+  /** Stores a held run now (its time is up, a non-continuing final came, or the call is settling). */
+  private release(callId: string): void {
+    const run = this.held.get(callId);
+    if (run === undefined) return;
+    clearTimeout(run.timer);
+    this.held.delete(callId);
+    this.store(callId, run.finals);
+  }
+
+  /** Redacts card numbers across the run, then queues one write per final (in order). */
+  private store(callId: string, finals: readonly HeldFinal[]): void {
+    const across = redactCardsAcross(finals.map((final) => final.text));
+    finals.forEach((final, index) => {
+      const extra = across[index] ?? { text: final.text, redactions: 0 };
+      this.enqueueWrite(callId, final, cutText(extra.text, TRANSCRIPT_TEXT_MAX), final.redactions + extra.redactions);
+    });
+  }
+
+  private enqueueWrite(callId: string, { event, speaker, createdAt }: HeldFinal, text: string, redactions: number): void {
     const previous = this.writes.get(callId) ?? Promise.resolve();
     const write = previous.then(async () => {
       try {
@@ -169,10 +224,13 @@ export class TranscriptService {
    * every call's (tests; shutdown before the pool closes). Never rejects.
    */
   async settle(callId?: string): Promise<void> {
+    // Held finals are stored now: the call (or the server) is ending, nothing more will follow.
     if (callId !== undefined) {
+      this.release(callId);
       await this.writes.get(callId);
       return;
     }
+    for (const id of [...this.held.keys()]) this.release(id);
     await Promise.all([...this.writes.values()]);
   }
 }

@@ -79,12 +79,31 @@ describe("LLM configuration (LLM_PROVIDER, LLM_LANGUAGE, limits, CLINIC_NAME)", 
 
   it("defaults, ranges, language per provider (D9), the clinic name; all loggable (no secrets here)", () => {
     const { agent } = loadConfig({ NODE_ENV: "test" });
+    const defaultLimits = { maxTurns: 40, maxTokens: 150_000, maxCostUsd: 0.5, maxDurationMs: 1_200_000 };
     assert.deepEqual(agent, {
       clinicName: "the clinic",
-      llm: { provider: "simulated", language: "en", maxOutputTokens: 256, maxToolRounds: 4, turnTimeoutMs: 20_000 },
+      llm: { provider: "simulated", language: "en", maxOutputTokens: 256, maxToolRounds: 4, turnTimeoutMs: 20_000, inputUsdPerMillion: 0, outputUsdPerMillion: 0 },
+      limits: defaultLimits,
     });
-    const custom = loadConfig({ NODE_ENV: "test", CLINIC_NAME: "  Riverside Family Clinic ", LLM_MAX_OUTPUT_TOKENS: "120", LLM_MAX_TOOL_ROUNDS: "2", LLM_TURN_TIMEOUT_MS: "8000" });
-    assert.deepEqual(custom.agent, { clinicName: "Riverside Family Clinic", llm: { provider: "simulated", language: "en", maxOutputTokens: 120, maxToolRounds: 2, turnTimeoutMs: 8000 } });
+    const custom = loadConfig({
+      NODE_ENV: "test",
+      CLINIC_NAME: "  Riverside Family Clinic ",
+      LLM_MAX_OUTPUT_TOKENS: "120",
+      LLM_MAX_TOOL_ROUNDS: "2",
+      LLM_TURN_TIMEOUT_MS: "8000",
+      LLM_INPUT_USD_PER_MILLION: "0.15",
+      LLM_OUTPUT_USD_PER_MILLION: "0.6",
+      AGENT_MAX_TURNS: "12",
+      AGENT_MAX_CALL_TOKENS: "50000",
+      AGENT_MAX_CALL_COST_USD: "0.05",
+      AGENT_MAX_CALL_MS: "600000",
+    });
+    const customLimits = { maxTurns: 12, maxTokens: 50_000, maxCostUsd: 0.05, maxDurationMs: 600_000 };
+    assert.deepEqual(custom.agent, {
+      clinicName: "Riverside Family Clinic",
+      llm: { provider: "simulated", language: "en", maxOutputTokens: 120, maxToolRounds: 2, turnTimeoutMs: 8000, inputUsdPerMillion: 0.15, outputUsdPerMillion: 0.6 },
+      limits: customLimits,
+    });
     assert.deepEqual(getLoggableConfig(custom)["agent"], {
       clinicName: "Riverside Family Clinic",
       llmProvider: "simulated",
@@ -92,7 +111,15 @@ describe("LLM configuration (LLM_PROVIDER, LLM_LANGUAGE, limits, CLINIC_NAME)", 
       maxOutputTokens: 120,
       maxToolRounds: 2,
       turnTimeoutMs: 8000,
+      inputUsdPerMillion: 0.15,
+      outputUsdPerMillion: 0.6,
+      limits: customLimits,
     });
+    for (const bad of ["1e3", "-1", "0x10", "1,5", "1001"]) {
+      assert.ok(issues({ NODE_ENV: "test", LLM_INPUT_USD_PER_MILLION: bad }).some((issue) => issue.includes("LLM_INPUT_USD_PER_MILLION must be a number")), bad);
+    }
+    assert.ok(issues({ NODE_ENV: "test", AGENT_MAX_CALL_MS: "1000" }).some((issue) => issue.includes("AGENT_MAX_CALL_MS")));
+    assert.ok(issues({ NODE_ENV: "test", AGENT_MAX_TURNS: "0" }).some((issue) => issue.includes("AGENT_MAX_TURNS")));
     assert.ok(issues({ NODE_ENV: "test", LLM_LANGUAGE: "bn" }).some((issue) => issue.includes('LLM_LANGUAGE "bn" is not supported by LLM_PROVIDER=simulated')));
     assert.ok(issues({ NODE_ENV: "test", LLM_LANGUAGE: "english" }).some((issue) => issue.includes("BCP 47")));
     assert.ok(issues({ NODE_ENV: "test", LLM_MAX_TOOL_ROUNDS: "0" }).some((issue) => issue.includes("LLM_MAX_TOOL_ROUNDS")));

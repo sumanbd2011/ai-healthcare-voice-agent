@@ -326,7 +326,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - list slots, book, reschedule, cancel;
   - clinic info, and transfer to a human.
   - Arguments are validated with Zod; idempotency keys are used.
-- [ ] **6.3 Guardrails:**
+- [x] **6.3 Guardrails:** (done: `docs/phase-06/step-6.3.md`; `CallAgent` per call: deterministic emergency reply (999) + handoff before the model, hold after a handoff, per-call limits on turns / tokens / estimated cost / duration (`AGENT_MAX_*`, `LLM_*_USD_PER_MILLION`) → fixed line + handoff; engine output guard checks each sentence before it is said (doses, medicine instructions, diagnoses, requests for payment details → fixed line, turn `blocked`); cards read over several finals: finals ending in digits held ≤ 4 s and redacted as a run (`redactCardsAcross`); `createCallAgent`; `llm:chat` uses it)
   - no medical advice;
   - emergency escalation (Bangladesh: 999) and human handoff;
   - limits on tokens, cost, turns and time per call;

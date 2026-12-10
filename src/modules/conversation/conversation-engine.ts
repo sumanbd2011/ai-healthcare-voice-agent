@@ -7,7 +7,7 @@ import { ToolRegistry, type ToolFailure } from "./tools/tool-registry.js";
 /** Said when a turn cannot be completed (provider down, too slow, a tool loop): never silence. */
 export const FALLBACK_REPLY = "Sorry, I'm having trouble right now. Please stay on the line and a member of staff will help you.";
 
-export const TURN_OUTCOMES = ["answered", "length", "tool-limit", "failed", "aborted"] as const;
+export const TURN_OUTCOMES = ["answered", "length", "tool-limit", "failed", "aborted", "blocked"] as const;
 export type TurnOutcome = (typeof TURN_OUTCOMES)[number];
 
 /** A tool call as it may be logged and shown: never its arguments or result (PHI). */
@@ -24,9 +24,12 @@ export interface TurnResult {
   /**
    * answered = the model replied; length = it replied but hit maxOutputTokens; tool-limit = it kept
    * calling tools (fallback said); failed = provider error or time limit (fallback said);
-   * aborted = cancelled by the caller of `respond` (barge-in, hang-up): nothing more is said.
+   * aborted = cancelled by the caller of `respond` (barge-in, hang-up): nothing more is said;
+   * blocked = the output guard stopped a sentence (its replacement was said instead).
    */
   outcome: TurnOutcome;
+  /** The output guard's code when blocked (e.g. "medical-advice"), else null. */
+  guardrail: string | null;
   /** Everything said this turn, in order (what `onText` received, joined). */
   text: string;
   errorCode: LlmErrorCode | null;
@@ -50,6 +53,43 @@ export interface ConversationEngineOptions {
   turnTimeoutMs: number;
   /** Clock in ms for the timings (performance.now by default). */
   now?: () => number;
+  /**
+   * Checks every sentence BEFORE it is said (text then goes out a sentence at a time, which is what
+   * text-to-speech needs anyway). A hit ends the turn: the replacement is said instead, the model's
+   * stream is closed, and the history keeps only what was really said.
+   */
+  outputGuard?: OutputGuard;
+}
+
+export interface GuardHit {
+  /** Fixed, loggable code, e.g. "medical-advice". */
+  code: string;
+  /** Fixed text said instead. */
+  replacement: string;
+}
+
+export type OutputGuard = (sentence: string) => GuardHit | null;
+
+/** A sentence ends at . ! or ? followed by a space, except after a title ("Dr. Rivera"). */
+const SENTENCE_END = /[.!?]+["')\]]*\s+/g;
+const TITLE_BEFORE = /(?:^|\s)(?:Dr|Mr|Mrs|Ms|Mx|St|No|Prof)$/;
+
+/** Index just after the first complete sentence in `text`, or -1. */
+function sentenceEnd(text: string): number {
+  for (const match of text.matchAll(SENTENCE_END)) {
+    if (TITLE_BEFORE.test(text.slice(0, match.index)) && match[0].startsWith(".") && match[0].trim() === ".") continue;
+    return match.index + match[0].length;
+  }
+  return -1;
+}
+
+class OutputBlocked extends Error {
+  readonly hit: GuardHit;
+
+  constructor(hit: GuardHit) {
+    super(hit.code);
+    this.hit = hit;
+  }
 }
 
 export interface RespondOptions {
@@ -74,8 +114,9 @@ export class ConversationEngine {
   private readonly maxToolRounds: number;
   private readonly turnTimeoutMs: number;
   private readonly now: () => number;
+  private readonly outputGuard: OutputGuard | undefined;
 
-  constructor({ provider, tools = new ToolRegistry(), language, maxOutputTokens, maxToolRounds, turnTimeoutMs, now = () => performance.now() }: ConversationEngineOptions) {
+  constructor({ provider, tools = new ToolRegistry(), language, maxOutputTokens, maxToolRounds, turnTimeoutMs, now = () => performance.now(), outputGuard }: ConversationEngineOptions) {
     this.provider = provider;
     this.tools = tools;
     this.language = language;
@@ -83,6 +124,7 @@ export class ConversationEngine {
     this.maxToolRounds = maxToolRounds;
     this.turnTimeoutMs = turnTimeoutMs;
     this.now = now;
+    this.outputGuard = outputGuard;
   }
 
   /** `userText` null = the agent speaks first (the greeting when the call is answered). */
@@ -109,14 +151,37 @@ export class ConversationEngine {
       roundText += spaced;
       onText?.(spaced);
     };
-    const finish = (outcome: TurnOutcome, errorCode: LlmErrorCode | null): TurnResult => {
-      const result: TurnResult = { outcome, text: said.trim(), errorCode, rounds, toolCalls, usage, firstTextMs, totalMs: Math.round(this.now() - startedAt) };
+    /** Model text not yet said: with an output guard, the unfinished sentence. */
+    let pending = "";
+    const guard = this.outputGuard;
+    const speak = (sentence: string) => {
+      const hit = guard?.(sentence.trim()) ?? null;
+      if (hit !== null) throw new OutputBlocked(hit);
+      say(sentence);
+    };
+    const receive = (piece: string) => {
+      if (guard === undefined) return say(piece);
+      pending += piece;
+      for (let end = sentenceEnd(pending); end > 0; end = sentenceEnd(pending)) {
+        const sentence = pending.slice(0, end);
+        pending = pending.slice(end);
+        speak(sentence);
+      }
+    };
+    const flush = () => {
+      const rest = pending;
+      pending = "";
+      if (rest.trim() !== "") speak(rest);
+    };
+    const finish = (outcome: TurnOutcome, errorCode: LlmErrorCode | null, guardrail: string | null = null): TurnResult => {
+      const result: TurnResult = { outcome, guardrail, text: said.trim(), errorCode, rounds, toolCalls, usage, firstTextMs, totalMs: Math.round(this.now() - startedAt) };
       logger.info("Conversation turn finished", {
         callId: conversation.callId,
         provider: this.provider.name,
         promptVersion: conversation.promptVersion,
         outcome,
         errorCode,
+        guardrail,
         rounds,
         tools: toolCalls.map((call) => (call.ok ? call.name : `${call.name}:${call.code ?? call.failure ?? "failed"}`)),
         // Not "...Tokens": the logger redacts every key that contains "token".
@@ -138,6 +203,7 @@ export class ConversationEngine {
       for (let toolRounds = 0; ; toolRounds += 1) {
         rounds += 1;
         roundText = "";
+        pending = "";
         newSegment = true;
         const calls: LlmToolCall[] = [];
         let finishReason: string | null = null;
@@ -148,7 +214,7 @@ export class ConversationEngine {
           maxOutputTokens: this.maxOutputTokens,
           signal: deadline.signal,
         })) {
-          if (event.type === "text") say(event.text);
+          if (event.type === "text") receive(event.text);
           else if (event.type === "tool-call") calls.push(event.call);
           else {
             finishReason = event.finishReason;
@@ -157,6 +223,7 @@ export class ConversationEngine {
           }
         }
         if (finishReason === null) throw new LlmError("bad-response"); // the stream ended without `done`
+        flush();
         if (calls.length === 0) {
           if (roundText.trim() === "" && said.trim() === "") throw new LlmError("bad-response"); // nothing to say
           conversation.addAssistant(roundText.trim());
@@ -183,6 +250,13 @@ export class ConversationEngine {
         if (deadline.signal.aborted) throw deadline.signal.reason;
       }
     } catch (error) {
+      if (error instanceof OutputBlocked) {
+        // Leaving the for-await closed the model's stream. Its calls of this round were never recorded.
+        newSegment = true;
+        say(error.hit.replacement);
+        conversation.addAssistant(roundText.trim());
+        return finish("blocked", null, error.hit.code);
+      }
       if (signal?.aborted === true) {
         // Cancelled from outside: keep what was already said (the caller heard it), say nothing more.
         if (roundText.trim() !== "") conversation.addAssistant(roundText.trim());

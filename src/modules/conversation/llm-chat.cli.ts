@@ -2,8 +2,10 @@
  * npm run llm:chat
  *
  * Talk to the receptionist in this terminal, as a caller would (text instead of speech): the
- * provider LLM_PROVIDER selects (from .env), the versioned receptionist prompt, the same
- * ConversationEngine a call will use. The agent greets first; type a line and press Enter; an empty
+ * provider LLM_PROVIDER selects (from .env), and the same receptionist a call will use
+ * (`createCallAgent`: versioned prompt, tools, output guard, emergency reply, per-call limits). The
+ * tools work on IN-MEMORY data with the sample doctors (no database is touched; no patients exist, so
+ * identity checks fail). The agent greets first; type a line and press Enter; an empty
  * line, /quit or the end of the input ends. After each reply: the turn's outcome, tool calls and
  * timings (time to the first text, whole turn), the figures 6.4 compares between providers.
  * Service logs are quiet (warnings only) unless LOG_LEVEL is set.
@@ -11,15 +13,20 @@
  * A developer tool: the conversation is printed to YOUR console only (never to the service logs).
  * Use fictional details only, never real patient data. Refused in production.
  */
+import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 
 // Before the config loads (dotenv never overrides a variable that is already set).
 process.env["LOG_LEVEL"] ??= "warn";
 const { loadConfig } = await import("../../config/index.js");
-const { Conversation } = await import("./conversation.js");
-const { ConversationEngine } = await import("./conversation-engine.js");
+const { InMemoryAppointmentRepository } = await import("../appointments/appointment.repository.js");
+const { InMemoryAvailabilityRepository } = await import("../availability/availability.repository.js");
+const { InMemoryDoctorRepository } = await import("../doctors/doctor.repository.js");
+const { seedDoctors } = await import("../doctors/doctor.seed.js");
+const { InMemoryPatientRepository } = await import("../patients/patient.repository.js");
 const { createLlmProvider } = await import("./llm/llm-provider.factory.js");
-const { renderReceptionistPrompt } = await import("./prompts/receptionist.prompt.js");
+const { RECEPTIONIST_PROMPT_VERSION } = await import("./prompts/receptionist.prompt.js");
+const { createCallAgent, createReceptionistToolDeps } = await import("./receptionist/receptionist.factory.js");
 
 const config = loadConfig();
 if (config.isProduction) {
@@ -33,23 +40,35 @@ if (provider === null) {
   process.exit(1);
 }
 
-const prompt = renderReceptionistPrompt({ clinicName, timeZone: config.clinic.timeZone, language: llm.language, now: new Date() });
-const conversation = new Conversation({ callId: "llm-chat", prompt });
-const engine = new ConversationEngine({
+const doctorRepository = new InMemoryDoctorRepository();
+await seedDoctors(doctorRepository);
+const patientRepository = new InMemoryPatientRepository();
+const agent = createCallAgent({
+  config,
   provider,
-  language: llm.language,
-  maxOutputTokens: llm.maxOutputTokens,
-  maxToolRounds: llm.maxToolRounds,
-  turnTimeoutMs: llm.turnTimeoutMs,
+  tools: createReceptionistToolDeps(config, {
+    doctorRepository,
+    patientRepository,
+    availabilityRepository: new InMemoryAvailabilityRepository(doctorRepository),
+    appointmentRepository: new InMemoryAppointmentRepository(doctorRepository, patientRepository),
+  }),
+  call: { id: randomUUID(), fromNumber: null },
 });
-console.log(`${provider.name} (${llm.language}), prompt ${prompt.version}, clinic "${clinicName}". Empty line or /quit to end.\n`);
+console.log(`${provider.name} (${llm.language}), prompt ${RECEPTIONIST_PROMPT_VERSION}, clinic "${clinicName}". Empty line or /quit to end.\n`);
 
 const turn = async (said: string | null): Promise<void> => {
   process.stdout.write("Agent: ");
-  const result = await engine.respond(conversation, said, { onText: (piece) => process.stdout.write(piece) });
-  const tools = result.toolCalls.map((call) => (call.ok ? call.name : `${call.name} (${call.failure ?? "failed"})`));
+  const options = { onText: (piece: string) => process.stdout.write(piece) };
+  const reply = said === null ? await agent.greet(options) : await agent.respond(said, options);
+  const result = reply.turn;
+  if (result === null) {
+    console.log(`\n  [${reply.kind}${reply.limit === null ? "" : `: ${reply.limit}`}; the model was not asked; handoff: ${agent.session.handoff?.reason ?? "none"}]\n`);
+    return;
+  }
+  const tools = result.toolCalls.map((call) => (call.ok ? call.name : `${call.name} (${call.code ?? call.failure ?? "failed"})`));
+  const why = result.errorCode ?? result.guardrail;
   console.log(
-    `\n  [${result.outcome}${result.errorCode === null ? "" : `: ${result.errorCode}`}; first text ${String(result.firstTextMs ?? "-")} ms, turn ${String(result.totalMs)} ms; ` +
+    `\n  [${result.outcome}${why === null ? "" : `: ${why}`}; first text ${String(result.firstTextMs ?? "-")} ms, turn ${String(result.totalMs)} ms; ` +
       `${String(result.rounds)} request(s), ${String(result.usage.inputTokens)} → ${String(result.usage.outputTokens)} tokens${tools.length > 0 ? `; tools: ${tools.join(", ")}` : ""}]\n`,
   );
 };
@@ -65,3 +84,5 @@ for await (const raw of terminal) {
   terminal.prompt();
 }
 terminal.close();
+const { turns, inputTokens, outputTokens, costUsd } = agent.usage;
+console.log(`\nCall: ${String(turns)} turn(s), ${String(inputTokens)} → ${String(outputTokens)} tokens, ~$${costUsd.toFixed(4)}; handoff: ${agent.session.handoff?.reason ?? "none"}.`);

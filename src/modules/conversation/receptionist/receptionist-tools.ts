@@ -14,7 +14,7 @@ import type { DoctorService } from "../../doctors/doctor.service.js";
 import type { PatientEntity } from "../../patients/patient.entity.js";
 import type { PatientRepository } from "../../patients/patient.repository.js";
 import { defineTool, ToolRefusal, ToolRegistry, type Tool } from "../tools/tool-registry.js";
-import { HANDOFF_REASONS, type CallSession } from "./call-session.js";
+import { MODEL_HANDOFF_REASONS, type CallSession } from "./call-session.js";
 import { nameMatches } from "./identity-check.js";
 
 /** At most this many slots go back to the model: enough to offer a few, few enough to stay short. */
@@ -304,7 +304,7 @@ export function createReceptionistTools(deps: ReceptionistToolDeps, session: Cal
       name: "transfer_to_human",
       description:
         "Hands the call to a member of staff: when the caller asks for a person, in an emergency (after telling them to call 999), when you cannot help, or when identity checks are locked.",
-      parameters: z.strictObject({ reason: z.enum(HANDOFF_REASONS) }),
+      parameters: z.strictObject({ reason: z.enum(MODEL_HANDOFF_REASONS) }),
       execute: async ({ reason }) => {
         session.requestHandoff(reason);
         return { transferring: true, message: "Tell the caller you are transferring them to a member of staff now." };

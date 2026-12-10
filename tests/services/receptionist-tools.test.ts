@@ -58,7 +58,7 @@ async function setup() {
   const stranger = await patient("Carl", "Other", "1970-01-01", OTHER_PHONE);
 
   const deps = createReceptionistToolDeps(
-    { clinic: { timeZone: TIME_ZONE }, agent: { clinicName: "Riverside Clinic", llm: { provider: "simulated", language: "en", maxOutputTokens: 256, maxToolRounds: 4, turnTimeoutMs: 20_000 } } },
+    { clinic: { timeZone: TIME_ZONE }, agent: { clinicName: "Riverside Clinic" } },
     { doctorRepository, availabilityRepository, appointmentRepository, patientRepository },
     () => NOW,
   );

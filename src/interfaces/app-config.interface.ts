@@ -181,6 +181,22 @@ export interface LlmConfig {
   readonly maxToolRounds: number;
   /** LLM_TURN_TIMEOUT_MS (default 20000): one whole turn, every model request and tool call included. */
   readonly turnTimeoutMs: number;
+  /** LLM_INPUT_USD_PER_MILLION (default 0: local/simulated cost nothing): price of a million prompt tokens. */
+  readonly inputUsdPerMillion: number;
+  /** LLM_OUTPUT_USD_PER_MILLION (default 0): price of a million generated tokens. */
+  readonly outputUsdPerMillion: number;
+}
+
+/** Per-call guardrails (step 6.3): reaching one hands the call to staff. Checked before each turn. */
+export interface CallLimitsConfig {
+  /** AGENT_MAX_TURNS (default 40): the caller's turns the agent answers in one call. */
+  readonly maxTurns: number;
+  /** AGENT_MAX_CALL_TOKENS (default 150000): prompt + generated tokens over the whole call. */
+  readonly maxTokens: number;
+  /** AGENT_MAX_CALL_COST_USD (default 0.5; 0 = no cost limit): estimated model cost of one call (from the prices above). */
+  readonly maxCostUsd: number;
+  /** AGENT_MAX_CALL_MS (default 20 minutes): how long the agent handles one call. */
+  readonly maxDurationMs: number;
 }
 
 /** The voice agent (Phase 6 on). */
@@ -188,6 +204,7 @@ export interface AgentConfig {
   /** CLINIC_NAME (default "the clinic"): how the receptionist names the clinic. */
   readonly clinicName: string;
   readonly llm: LlmConfig;
+  readonly limits: CallLimitsConfig;
 }
 
 export interface AppConfig {

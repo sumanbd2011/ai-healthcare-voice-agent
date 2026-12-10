@@ -4,7 +4,10 @@ import { logger } from "../../../utils/logger.js";
 /** Wrong name/date-of-birth answers allowed per call before verification is locked (then: a human). */
 export const MAX_VERIFICATION_ATTEMPTS = 3;
 
-export const HANDOFF_REASONS = ["caller-request", "emergency", "cannot-help", "verification-failed"] as const;
+/** Reasons the MODEL may give (`transfer_to_human`). */
+export const MODEL_HANDOFF_REASONS = ["caller-request", "emergency", "cannot-help", "verification-failed"] as const;
+/** Plus the agent's own: a per-call limit was reached (step 6.3). */
+export const HANDOFF_REASONS = [...MODEL_HANDOFF_REASONS, "limit-reached"] as const;
 export type HandoffReason = (typeof HANDOFF_REASONS)[number];
 
 export interface Handoff {
