@@ -120,4 +120,19 @@ describe("A call's transcript: stored finals, live interims (step 5.4)", () => {
       await client.dispose();
     }
   });
+
+  it("following a transcript live is audited before the subscription; an unknown call is refused without an audit row", async () => {
+    const before = (await server.deps.transcriptRepository.findAccess(callId)).length;
+    const admin = await server.connectAs("admin-7", "admin");
+    admin.send({ type: "subscribe", id: "t", payload: { channel: `calls.transcript.${callId}` } });
+    await admin.next("subscribed");
+    const audit = await server.deps.transcriptRepository.findAccess(callId);
+    assert.equal(audit.length, before + 1);
+    assert.deepEqual([audit.at(-1)?.actorId, audit.at(-1)?.actorRoles], ["admin-7", ["admin"]]);
+
+    admin.send({ type: "subscribe", id: "u", payload: { channel: `calls.transcript.${UNKNOWN_ID}` } });
+    assert.equal((await admin.next("error")).payload.code, "FORBIDDEN");
+    assert.deepEqual(await server.deps.transcriptRepository.findAccess(UNKNOWN_ID), []);
+    await admin.dispose();
+  });
 });

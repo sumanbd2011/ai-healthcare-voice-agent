@@ -83,6 +83,20 @@ describe("Deepgram messages → STT events (DeepgramResultAssembler, fixtures)",
     ]);
   });
 
+  it("a late UtteranceEnd for an utterance speech_final already ended does not end the next one", () => {
+    const events = assemble([
+      parse(results(0, 1.2, "Hello.", { is_final: true, speech_final: true }, [[0.2, 0.9]])),
+      parse({ type: "SpeechStarted", channel: [0], timestamp: 1.5 }),
+      parse(results(1.2, 0.8, "I need", { is_final: false }, [[1.6, 1.9]])),
+      parse({ type: "UtteranceEnd", channel: [0, 1], last_word_end: 0.9 }), // belongs to "Hello."
+    ]);
+    assert.deepEqual(
+      events.map((event) => event.type),
+      ["speech-started", "transcript", "utterance-end", "speech-started", "transcript"],
+    );
+    assert.equal(events.filter((event) => event.type === "utterance-end").length, 1);
+  });
+
   it("after a reconnect: times are offset, replayed audio's results are dropped, the utterance continues", () => {
     const events: SttEvent[] = [];
     const assembler = new DeepgramResultAssembler((event) => events.push(event));
@@ -144,7 +158,9 @@ const API_KEY = "fake-deepgram-key-0123456789abcdef";
 const FAST: Partial<DeepgramTimings> = {
   keepAliveMs: 40,
   pingIntervalMs: 10,
-  watchdogMs: 150,
+  // Generous: an event-loop stall under parallel load must not look like a silent drop (only the
+  // watchdog test shortens it).
+  watchdogMs: 1000,
   backoffMs: [10, 20],
   pumpIntervalMs: 5,
   replaySpeed: 100,
@@ -331,10 +347,80 @@ describe("Deepgram connection (fake server, real sockets, short timings)", () =>
     }
   });
 
+  it("a server that accepts and then closes at once is not retried for ever: the backoff restarts only after a healthy connection", async () => {
+    const own = await startFakeDeepgram();
+    let accepted = 0;
+    const closeEach = async () => {
+      for (;;) {
+        const connection = await own.connection(accepted + 1);
+        accepted += 1;
+        connection.socket.close(1011);
+      }
+    };
+    void closeEach();
+    try {
+      const { stream, events } = openStream(own, { ...FAST, backoffMs: [10, 10] });
+      stream.sendAudio(frame(1));
+      await eventually(() => events.length === 2, "two errors");
+      assert.deepEqual(events, [
+        { type: "error", code: "provider-unavailable", retryable: true },
+        { type: "error", code: "provider-unavailable", retryable: false },
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 100)); // > every backoff: proves it stopped
+      assert.equal(own.handshakes, 3); // first try + 2 backoffs
+    } finally {
+      await own.close();
+    }
+  });
+
+  it("a healthy connection (a message from Deepgram, or open for stableMs) restarts the backoff: each later drop is one outage error", async () => {
+    const own = await startFakeDeepgram();
+    try {
+      // One reconnect allowed per outage: without the restart, the second drop would end transcription.
+      const { stream, events } = openStream(own, { ...FAST, backoffMs: [10], stableMs: 50 });
+      const first = await own.connection(1);
+      first.send({ type: "SpeechStarted", timestamp: 0 }); // healthy: Deepgram answered
+      await eventually(() => events.some((event) => event.type === "speech-started"), "a message on connection 1");
+      first.socket.terminate();
+      const second = await own.connection(2);
+      await new Promise((resolve) => setTimeout(resolve, 120)); // healthy: open longer than stableMs
+      second.socket.terminate();
+      await own.connection(3);
+      assert.deepEqual(
+        events.filter((event) => event.type === "error"),
+        [
+          { type: "error", code: "provider-unavailable", retryable: true },
+          { type: "error", code: "provider-unavailable", retryable: true },
+        ],
+      );
+      stream.close();
+    } finally {
+      await own.close();
+    }
+  });
+
+  it("close() during finish() ends the wait at once (no timer keeps the process alive)", async () => {
+    const own = await startFakeDeepgram();
+    try {
+      own.refuseWith(null);
+      const { stream } = openStream(own, { ...FAST, finishTimeoutMs: 60_000 });
+      const connection = await own.connection(1);
+      connection.socket.removeAllListeners("message"); // this server never answers CloseStream
+      await eventually(() => connection.socket.readyState === connection.socket.OPEN, "open");
+      const finished = stream.finish();
+      stream.close();
+      const started = Date.now();
+      await finished;
+      assert.ok(Date.now() - started < 1000);
+    } finally {
+      await own.close();
+    }
+  });
+
   it("a silent connection (no pong, no message) is dropped by the watchdog and replaced", async () => {
     const silent = await startFakeDeepgram({ autoPong: false });
     try {
-      const { stream } = openStream(silent, { ...FAST, keepAliveMs: 10_000 });
+      const { stream } = openStream(silent, { ...FAST, keepAliveMs: 10_000, watchdogMs: 150 });
       await silent.connection(1);
       await silent.connection(2);
       stream.close();

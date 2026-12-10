@@ -59,9 +59,15 @@ export class DeepgramResultAssembler {
       case "SpeechStarted":
         this.startUtterance(this.offsetMs + toMs(message.timestamp));
         return;
-      case "UtteranceEnd":
-        if (message.last_word_end >= 0) this.endUtterance(this.offsetMs + toMs(message.last_word_end));
+      case "UtteranceEnd": {
+        if (message.last_word_end < 0) return;
+        const lastWordEndMs = this.offsetMs + toMs(message.last_word_end);
+        // A late UtteranceEnd for an utterance speech_final already ended must not end the next one
+        // (the agent would start talking while the caller is still speaking).
+        if (this.open !== null && lastWordEndMs < this.open.startMs) return;
+        this.endUtterance(lastWordEndMs);
         return;
+      }
       case "Metadata":
       case "Error":
         return;

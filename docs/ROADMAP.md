@@ -311,6 +311,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - TTS: **Piper** with one English voice.
   - Each download with its size, disk space, RAM/CPU expectations and exact Windows install commands.
 - [x] **5.7 Local STT adapter** (`STT_PROVIDER=local`) behind the same interface; measured latency (honest numbers on this machine) next to the simulated and (later) Deepgram figures. Then the Phase 5 close. (done: `docs/phase-05/step-5.7.md`; whisper-server base.en with a 10 s window, our energy VAD cuts utterances; finals 1.8–2.0 s after speech ends on telephone audio, endpointing included; small.en 3× slower and not more accurate)
+- [x] **5.8 Phase 5 close** (done: `docs/phase-05/summary.md`): two independent reviews (backend + dashboard, screenshots checked) → fixed: the last sentence is stored before the call is reported ended (also on shutdown), Deepgram backoff restarts only after a healthy connection, the live transcript subscription is audited, strict redaction fits the column, a consumer failing to start never drops the call, late `UtteranceEnd`, dashboard keeps the transcript when the call ends, microphone released on setup failure, voice test aborts on close; summary (+ quiz), tag `phase-5-complete`.
 
 ## Phase 6: LLM conversation
 
@@ -329,7 +330,8 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - no medical advice;
   - emergency escalation (Bangladesh: 999) and human handoff;
   - limits on tokens, cost, turns and time per call;
-  - tool calls are logged without PHI.
+  - tool calls are logged without PHI;
+  - card numbers read out in groups (split over several finals, each too short to look like a card; Phase 5 review finding 4): redaction across consecutive finals, and the agent never asks for card details.
 - [ ] **6.4 Local LLM adapter: Ollama** (`LLM_PROVIDER=ollama`): streaming chat + tool calls; measured latency (time to first token, tokens/s) on this machine.
 - [ ] **6.5 OpenAI streaming adapter + evaluation harness** (`LLM_PROVIDER=openai`), tested against recorded/simulated OpenAI responses:
   - golden conversation tests run against the simulated LLM and (optionally) Ollama;
@@ -462,6 +464,7 @@ against simulators and recorded responses; this phase only proves it against the
   6. Drop test: start step 4 without `--fast`, switch Wi-Fi off for ~5 s, then on → expect `error: provider-unavailable (retrying)`, then the text continues with no repeated words.
   7. Wrong key test: set a wrong `DEEPGRAM_API_KEY` → `error: provider-rejected`, no retries. Put the right key back.
   8. A 5.1 local voice test call with `STT_PROVIDER=deepgram`, staying silent for ~20 s in the middle → the log's `Speech-to-text finished` line shows `provider: "deepgram"`, `finals ≥ 1`, the latency figures, and NO `Deepgram connection silent` warning (proves Deepgram answers pings / KeepAlive keeps it open: the one assumption the fake server cannot prove). Transcript panel: after 5.5.
+  9. With the recording from step 5, ask Claude to check the message order the Phase 5 review could not observe: does an `UtteranceEnd` ever arrive after the next utterance has started (the assembler ignores such late ones), and does Deepgram ever accept a connection and then close it (the backoff then restarts only after a healthy connection)?
 - [ ] **9.4 OpenAI live LLM** (adapter: 6.5; exact steps finalized when 6.5 is built)
   1. OpenAI API key + a **billing limit** → `.env`: `OPENAI_API_KEY`, `LLM_PROVIDER=openai`; choose the model (decision D10) by measured latency and price.
   2. Run the live evaluation harness (command added in 6.5).

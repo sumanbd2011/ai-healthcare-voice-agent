@@ -16,8 +16,8 @@ export interface FakeWhisperRequest {
   readonly file: Buffer;
 }
 
-/** What to answer: a status + body, or never answer (`hang`, for timeouts). */
-export type FakeWhisperReply = { status: number; body: string } | { hang: true };
+/** What to answer: a status + body (after `delayMs`: a slow model), or never answer (`hang`, for timeouts). */
+export type FakeWhisperReply = { status: number; body: string; delayMs?: number } | { hang: true };
 
 export interface FakeWhisper {
   readonly url: string;
@@ -82,6 +82,7 @@ export async function startFakeWhisper(): Promise<FakeWhisper> {
       hanging.add(response);
       return;
     }
+    if (reply.delayMs !== undefined) await new Promise((resolve) => setTimeout(resolve, reply.delayMs));
     response.writeHead(reply.status, { "Content-Type": reply.status === 200 ? "application/json" : "text/plain" }).end(reply.body);
   };
 

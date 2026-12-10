@@ -16,5 +16,11 @@ export const MEDIA_MAX_BUFFERED_BYTES = 256 * 1024;
 /** Invalid messages tolerated before closing with 1008 (same rule as the realtime server). */
 export const MEDIA_MAX_PROTOCOL_VIOLATIONS = 5;
 
+/**
+ * How long the end of a stream waits for its audio consumers (speech-to-text finishing the last
+ * utterance and storing it) before the call's end is recorded. Below the 10 s shutdown limit.
+ */
+export const MEDIA_HANDLER_END_TIMEOUT_MS = 8_000;
+
 /** How long graceful shutdown waits for streams to close before terminating them. */
 export const MEDIA_SHUTDOWN_TIMEOUT_MS = 5_000;

@@ -15,6 +15,17 @@ import {
   type TranscriptSegmentResponseDto,
 } from "./transcript.schemas.js";
 
+/**
+ * At most `max` UTF-16 units, never ending in half a surrogate pair. Applied AFTER redaction:
+ * markers are longer than what they hide ("1234" → "[number]"), and the column holds 4000.
+ */
+function cutText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}
+
 /** What the live channel carries (`calls.transcript.<callId>`), droppable: clients re-read the REST page after subscribing. */
 export type TranscriptLiveMessage =
   | { event: "transcript.interim"; interim: TranscriptInterimDto }
@@ -81,14 +92,45 @@ export class TranscriptService {
     };
   }
 
+  /**
+   * A staff member subscribes to the call's live transcript channel: the same audit row as a REST
+   * read, written BEFORE the subscription (fail closed: no row, no subscription). False = no such call.
+   */
+  async recordLiveAccess(callId: string, actor: AuthenticatedUser): Promise<boolean> {
+    const call = await this.calls.findById(callId);
+    if (call === undefined) return false;
+    try {
+      await this.repository.logAccess({
+        callId: call.id,
+        actorId: actor.id,
+        actorRoles: [...actor.roles],
+        requestId: getRequestContext()?.requestId ?? null,
+        accessedAt: this.now().toISOString(),
+      });
+    } catch (error) {
+      logger.error("Transcript access not recorded; live subscription refused", {
+        callId: call.id,
+        reason: error instanceof DatabaseQueryError ? error.code : "UNEXPECTED_ERROR",
+      });
+      throw AppError.serviceUnavailable("The live transcript is not available right now");
+    }
+    logger.info("Call transcript followed live", { callId: call.id, actorId: actor.id });
+    return true;
+  }
+
   /** The STT listener for one call's events (the caller's side: speaker "caller"). Never throws. */
   handleSttEvent(callId: string, event: SttEvent, speaker: TranscriptSpeaker = "caller"): void {
     if (event.type !== "transcript") return;
-    const { text, redactions } = redactTranscript(event.text.slice(0, TRANSCRIPT_TEXT_MAX), this.redaction, { interim: !event.isFinal });
+    // Bounded work on whatever a provider sends, then the column's limit once the markers are in.
+    const redacted = redactTranscript(event.text.slice(0, 2 * TRANSCRIPT_TEXT_MAX), this.redaction, { interim: !event.isFinal });
+    const text = cutText(redacted.text, TRANSCRIPT_TEXT_MAX);
+    const redactions = redacted.redactions;
     if (!event.isFinal) {
+      // Whole milliseconds, like the stored finals (the API documents integers).
+      const startMs = Math.max(0, Math.round(event.startMs));
       this.publish(callId, {
         event: "transcript.interim",
-        interim: { callId, segment: event.segment, speaker, text, startMs: event.startMs, endMs: event.endMs },
+        interim: { callId, segment: event.segment, speaker, text, startMs, endMs: Math.max(startMs, Math.round(event.endMs)) },
       });
       return;
     }
@@ -122,8 +164,15 @@ export class TranscriptService {
     });
   }
 
-  /** Resolves when every pending write has finished (tests; shutdown before the pool closes). */
-  async settle(): Promise<void> {
+  /**
+   * Resolves when the pending writes have finished: one call's (before its end is recorded), or
+   * every call's (tests; shutdown before the pool closes). Never rejects.
+   */
+  async settle(callId?: string): Promise<void> {
+    if (callId !== undefined) {
+      await this.writes.get(callId);
+      return;
+    }
     await Promise.all([...this.writes.values()]);
   }
 }

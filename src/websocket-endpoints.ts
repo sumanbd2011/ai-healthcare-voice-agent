@@ -35,7 +35,7 @@ export interface WebSocketEndpoints {
 export interface WebSocketEndpointOptions {
   router: MessageRouter;
   /** Test hooks for the Media Streams server (timeouts, an audio handler). */
-  media?: Partial<Pick<TwilioMediaServerOptions, "handlerFactory" | "startTimeoutMs" | "idleTimeoutMs" | "maxBufferedBytes">>;
+  media?: Partial<Pick<TwilioMediaServerOptions, "handlerFactory" | "startTimeoutMs" | "idleTimeoutMs" | "handlerEndTimeoutMs" | "maxBufferedBytes">>;
 }
 
 /** Composition only: the realtime server at /ws/v1/realtime, Twilio Media Streams and the local voice test, on one port. */
@@ -60,6 +60,8 @@ export function createWebSocketEndpoints(
         onEvent: (callId, event) => {
           transcripts.handleSttEvent(callId, event);
         },
+        // The call's last sentence is stored before its end is recorded and broadcast.
+        onFinished: (callId) => transcripts.settle(callId),
       }),
     );
   }

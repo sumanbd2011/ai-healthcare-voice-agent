@@ -9,6 +9,7 @@ import type { TelephonyConfig, TwilioConfig } from "../../../interfaces/app-conf
 import { readHeader } from "../../../interfaces/auth.interface.js";
 import { REQUEST_ID_HEADER, resolveRequestId } from "../../../middleware/request-context.middleware.js";
 import { AppError, isAppError } from "../../../utils/app-error.js";
+import { isTimeoutError, withTimeout } from "../../../utils/async.js";
 import { logger } from "../../../utils/logger.js";
 import { runWithRequestContext } from "../../../utils/request-context.js";
 import { CLOSE_CODES } from "../../realtime/realtime.constants.js";
@@ -23,6 +24,7 @@ import {
   type MediaStreamHandlerFactory,
 } from "./media-stream-session.js";
 import {
+  MEDIA_HANDLER_END_TIMEOUT_MS,
   MEDIA_IDLE_TIMEOUT_MS,
   MEDIA_MAX_BUFFERED_BYTES,
   MEDIA_MAX_MESSAGE_BYTES,
@@ -66,6 +68,8 @@ export interface TwilioMediaServerOptions {
   handlerFactory?: MediaStreamHandlerFactory;
   startTimeoutMs?: number;
   idleTimeoutMs?: number;
+  /** How long the end of a stream waits for the handler's `onEnd` (MEDIA_HANDLER_END_TIMEOUT_MS). */
+  handlerEndTimeoutMs?: number;
   maxBufferedBytes?: number;
 }
 
@@ -131,6 +135,7 @@ export function createTwilioMediaServer(
     handlerFactory,
     startTimeoutMs = MEDIA_START_TIMEOUT_MS,
     idleTimeoutMs = MEDIA_IDLE_TIMEOUT_MS,
+    handlerEndTimeoutMs = MEDIA_HANDLER_END_TIMEOUT_MS,
     maxBufferedBytes = MEDIA_MAX_BUFFERED_BYTES,
   }: TwilioMediaServerOptions,
 ): TwilioMediaServer {
@@ -344,8 +349,13 @@ export function createTwilioMediaServer(
     connection.session = session;
     connection.state = "streaming";
     logger.info("Media Stream started", { callId: call.id, callSid: call.callSid, streamSid: session.streamSid, tracks: start.tracks });
-    // After "streaming": a handler may answer at once (e.g. a greeting).
-    connection.handler = handlerFactory?.(session);
+    // After "streaming": a handler may answer at once (e.g. a greeting). A consumer that cannot
+    // start (a provider bug, a bad setting) must not drop the phone call: the call goes on without it.
+    try {
+      connection.handler = handlerFactory?.(session);
+    } catch (error: unknown) {
+      logger.error("Media Stream audio consumer could not start", { callId: call.id, error: error instanceof Error ? error.name : "unknown" });
+    }
   }
 
   async function finish(connection: StreamConnection, closeCode: number): Promise<void> {
@@ -355,10 +365,14 @@ export function createTwilioMediaServer(
       return;
     }
     const reason = connection.endReason ?? "socket-closed";
+    // The consumers finish first (speech-to-text: the last utterance, stored), so that whoever sees
+    // the call end (calls.live) can read the whole transcript. Bounded: the end is always recorded.
     try {
-      connection.handler?.onEnd?.(reason);
+      const ended = connection.handler?.onEnd?.(reason);
+      if (ended !== undefined) await withTimeout(ended, handlerEndTimeoutMs);
     } catch (error: unknown) {
-      logger.error("Media Stream handler failed at the end of a stream", { streamSid: session.streamSid, error: error instanceof Error ? error.name : "unknown" });
+      if (isTimeoutError(error)) logger.warn("Media Stream handler still finishing; recording the call's end", { streamSid: session.streamSid, waitedMs: handlerEndTimeoutMs });
+      else logger.error("Media Stream handler failed at the end of a stream", { streamSid: session.streamSid, error: error instanceof Error ? error.name : "unknown" });
     }
     try {
       await calls.detachStream(session.callSid, { mediaFrames: session.stats.mediaFrames, mediaBytes: session.stats.mediaBytes });

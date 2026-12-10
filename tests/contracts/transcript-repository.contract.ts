@@ -83,6 +83,15 @@ export function describeTranscriptRepositoryContract(name: string, options: Tran
       assert.equal(second.redactions, 1);
     });
 
+    it("text of exactly TRANSCRIPT_TEXT_MAX (4000) characters is stored whole (the service never sends more)", async () => {
+      const { calls, transcripts } = await options.create();
+      const callId = await newCall(calls);
+      const text = `${"[number] x ".repeat(363)}বাংলা ✓`.padEnd(4000, "é");
+      assert.equal(text.length, 4000);
+      assert.equal((await transcripts.append(segment(callId, { text })))?.text, text);
+      assert.equal((await transcripts.findAfter(callId, 0, 1))[0]?.text, text);
+    });
+
     it("an unknown or malformed call id stores nothing (undefined)", async () => {
       const { transcripts } = await options.create();
       assert.equal(await transcripts.append(segment(UNKNOWN_ID)), undefined);

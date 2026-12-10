@@ -10,6 +10,11 @@ export interface SttHandlerOptions {
   provider: SttProvider;
   language: string;
   onEvent?: SttEventListener;
+  /**
+   * Awaited after the call's STT stream has finished (its last final passed to `onEvent`): e.g.
+   * until that final is stored. The media server records the call's end after this.
+   */
+  onFinished?: (callId: string) => Promise<void>;
   /** Wall clock in ms (performance.now by default): for the latency figures. */
   now?: () => number;
 }
@@ -42,7 +47,7 @@ function median(values: readonly number[]): number | null {
  * speech-to-text stream: one STT stream per call, every inbound frame forwarded, events passed on.
  * Logs only counts and timings: transcripts are PHI.
  */
-export function createSttHandlerFactory({ provider, language, onEvent, now = () => performance.now() }: SttHandlerOptions): MediaStreamHandlerFactory {
+export function createSttHandlerFactory({ provider, language, onEvent, onFinished, now = () => performance.now() }: SttHandlerOptions): MediaStreamHandlerFactory {
   return (session) => {
     const callId = session.callId;
     const stats: SttCallStats = { frames: 0, utterances: 0, interims: 0, finals: 0, errors: 0, finalLatenciesMs: [] };
@@ -98,9 +103,9 @@ export function createSttHandlerFactory({ provider, language, onEvent, now = () 
           stream.close();
         }
       },
-      onEnd(reason) {
+      async onEnd(reason) {
         const done = failed ? Promise.resolve() : stream.finish();
-        void done
+        await done
           .catch(() => {
             stats.errors += 1;
           })
@@ -119,6 +124,7 @@ export function createSttHandlerFactory({ provider, language, onEvent, now = () 
               finalLatencyMaxMs: stats.finalLatenciesMs.length === 0 ? null : Math.max(...stats.finalLatenciesMs),
             });
           });
+        await onFinished?.(callId);
       },
     };
     return handler;

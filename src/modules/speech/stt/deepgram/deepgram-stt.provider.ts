@@ -20,6 +20,12 @@ export interface DeepgramTimings {
   watchdogMs: number;
   /** Reconnect delays (jittered ±20 %); after the last one fails, transcription stops for the call. */
   backoffMs: readonly number[];
+  /**
+   * A (re)connection counts as healthy, and the backoff starts again from the first delay, after its
+   * first message from Deepgram or this long open. Not at the handshake: a server that accepts and
+   * then closes at once would otherwise be retried for ever (each time replaying the buffer).
+   */
+  stableMs: number;
   /** Audio kept for replay after a reconnect (from the last final position). Older audio is dropped. */
   maxBufferMs: number;
   /** Replay speed limit (Deepgram: at most 1.25× real time). */
@@ -36,6 +42,7 @@ export const DEFAULT_DEEPGRAM_TIMINGS: DeepgramTimings = {
   pingIntervalMs: 1000,
   watchdogMs: 3000,
   backoffMs: [250, 500, 1000, 2000, 4000, 8000],
+  stableMs: 10_000,
   maxBufferMs: 60_000,
   replaySpeed: 1.25,
   pumpIntervalMs: 100,
@@ -102,6 +109,9 @@ export class DeepgramSttStream implements SttStream {
   /** Frames not yet sent on the current connection (replay backlog + live audio queued behind it). */
   private pending: Uint8Array[] = [];
   private attempt = 0;
+  /** The current connection has proven itself (see `stableMs`). */
+  private healthy = false;
+  private openedAt = 0;
   private reconnectTimer: NodeJS.Timeout | undefined;
   private tickTimer: NodeJS.Timeout | undefined;
   private pumpTimer: NodeJS.Timeout | undefined;
@@ -149,6 +159,8 @@ export class DeepgramSttStream implements SttStream {
       socket.send(DEEPGRAM_CLOSE_STREAM);
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, this.timings.finishTimeoutMs);
+        timer.unref();
+        // Also called by stop(): close() during finish() ends the wait at once.
         this.onSocketClosed = () => {
           clearTimeout(timer);
           resolve();
@@ -164,6 +176,9 @@ export class DeepgramSttStream implements SttStream {
   }
 
   private stop(): void {
+    const finishWait = this.onSocketClosed;
+    this.onSocketClosed = undefined;
+    finishWait?.();
     this.stopped = true;
     this.finishing = false;
     this.connected = false;
@@ -199,6 +214,7 @@ export class DeepgramSttStream implements SttStream {
       const message = parseDeepgramMessage(text);
       if (message === null) return;
       if (message.type === "Error") this.report("provider-rejected", true);
+      else this.markHealthy();
       this.assembler.handle(message);
     });
     socket.on("pong", () => {
@@ -239,8 +255,9 @@ export class DeepgramSttStream implements SttStream {
     this.lastServerAt = now;
     this.lastSentAt = now;
     if (this.attempt > 0) logger.info("Deepgram reconnected", { callId: this.callId, attempt: this.attempt });
-    this.attempt = 0;
-    this.outageReported = false;
+    // The backoff restarts only once this connection proves itself (markHealthy), not here.
+    this.healthy = false;
+    this.openedAt = now;
     // Replay from the last final position: what Deepgram may not have transcribed for sure yet.
     const confirmed = this.assembler.confirmedMs;
     const replay = this.buffer.filter((buffered) => buffered.startMs + frameMs(buffered.frame) > confirmed);
@@ -276,11 +293,20 @@ export class DeepgramSttStream implements SttStream {
     this.reconnectTimer.unref();
   }
 
+  private markHealthy(): void {
+    if (this.healthy) return;
+    this.healthy = true;
+    this.attempt = 0;
+    this.outageReported = false;
+  }
+
   /** Every ping interval: keep-alive when idle, ping, and the silent-drop watchdog. */
   private tick(): void {
     const socket = this.socket;
-    if (!this.connected || socket === null) return;
+    // While finishing, CloseStream is out: no KeepAlive, and no reconnect (finish() has its own timeout).
+    if (!this.connected || socket === null || this.finishing) return;
     const now = performance.now();
+    if (now - this.openedAt >= this.timings.stableMs) this.markHealthy();
     if (now - this.lastServerAt > this.timings.watchdogMs) {
       logger.warn("Deepgram connection silent; reconnecting", { callId: this.callId });
       socket.removeAllListeners();

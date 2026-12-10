@@ -356,4 +356,49 @@ describe("STT_PROVIDER=local on a call (fake whisper-server)", () => {
       await whisper.close();
     }
   });
+
+  it("a slow whisper: the call is reported ended only once its last sentence is stored (the dashboard reads it then)", async () => {
+    const whisper = await startFakeWhisper();
+    let server: RealtimeTestServer | undefined;
+    try {
+      server = await startRealtimeTestServer({
+        env: { TWILIO_ACCOUNT_SID: ACCOUNT_SID, TWILIO_AUTH_TOKEN: AUTH_TOKEN, PUBLIC_BASE_URL, DEV_MEDIA_ECHO: "false", STT_PROVIDER: "local", LOCAL_STT_URL: whisper.url },
+      });
+      const started = server;
+      const live = await started.connectAs("reception-1", "staff");
+      live.send({ type: "subscribe", id: "live", payload: { channel: "calls.live" } });
+      await live.next("subscribed");
+      // Still transcribing when the caller hangs up.
+      whisper.reply({ ...whisperAnswer("The last sentence of the call."), delayMs: 400 });
+      const hooks = new TwilioWebhookSimulator({ targetBaseUrl: started.origin, publicBaseUrl: PUBLIC_BASE_URL, accountSid: ACCOUNT_SID, authToken: AUTH_TOKEN });
+      const call = { callSid: fakeSid("CA"), from: "+15555550165", to: "+15555550100" };
+      const stream = readConnectStream((await hooks.incomingCall(call, "/api/v1/telephony/twilio/voice")).body);
+      assert.ok(stream !== null);
+      const sim = await TwilioMediaSimulator.connect({
+        targetUrl: started.mediaUrl,
+        streamUrl: stream.url,
+        accountSid: ACCOUNT_SID,
+        authToken: AUTH_TOKEN,
+        callSid: call.callSid,
+        customParameters: stream.parameters,
+      });
+      await sim.run(audio);
+      for (;;) {
+        const message = await live.next("channel.message", 5000);
+        const update = message.payload.data.call as { callSid: string; status: string };
+        if (update.callSid === call.callSid && update.status === "completed") break;
+      }
+      // Right when "completed" arrives, no settle(): the transcript is already whole.
+      const read = await request(`${started.api}/calls/${stream.parameters["callId"] ?? ""}/transcript`, { headers: asUser("reception-1", "staff") });
+      assert.deepEqual(
+        (read.body.data.items as { text: string }[]).map((item) => item.text),
+        ["The last sentence of the call."],
+      );
+      await live.dispose();
+      await sim.close();
+    } finally {
+      await server?.close();
+      await whisper.close();
+    }
+  });
 });

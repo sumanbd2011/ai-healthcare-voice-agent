@@ -322,6 +322,78 @@ describe("Media Streams: protocol rules", () => {
       handlerFactory = undefined;
     }
   });
+
+  it("the call's end is recorded only after the handler has finished (the last sentence is stored first)", async () => {
+    let endStarted: () => void = () => undefined;
+    const ending = new Promise<void>((resolve) => (endStarted = resolve));
+    let finishEnd: () => void = () => undefined;
+    handlerFactory = () => ({
+      onEnd: () => {
+        endStarted();
+        return new Promise<void>((resolve) => (finishEnd = resolve));
+      },
+    });
+    const live = await liveCalls();
+    try {
+      const placed = await placeCall();
+      const sim = await openStream(placed);
+      sim.sendConnected();
+      sim.sendStart();
+      await callUpdate(live, placed.call.callSid, (call) => call["status"] === "in-progress");
+      sim.sendStop();
+      await ending;
+      assert.equal((await record(placed.call.callSid))?.status, "in-progress", "not ended while the handler is finishing");
+      finishEnd();
+      await callUpdate(live, placed.call.callSid, (call) => call["status"] === "completed");
+    } finally {
+      handlerFactory = undefined;
+      await live.dispose();
+    }
+  });
+
+  it("a handler that never finishes delays the call's end only up to the limit", async () => {
+    const limited = await startServer({}, { media: { handlerEndTimeoutMs: 50 } });
+    handlerFactory = () => ({ onEnd: () => new Promise<void>(() => undefined) });
+    const live = await liveCalls(limited);
+    try {
+      const placed = await placeCall(limited);
+      const sim = await openStream(placed, {}, limited);
+      sim.sendConnected();
+      sim.sendStart();
+      const logs = await captureOutput(async () => {
+        sim.sendStop();
+        await callUpdate(live, placed.call.callSid, (call) => call["status"] === "completed");
+      });
+      assert.match(logs, /Media Stream handler still finishing/);
+    } finally {
+      handlerFactory = undefined;
+      await live.dispose();
+      await limited.close();
+    }
+  });
+
+  it("an audio consumer that cannot start does not drop the call", async () => {
+    handlerFactory = () => {
+      throw new Error("provider misconfigured");
+    };
+    const live = await liveCalls();
+    try {
+      const placed = await placeCall();
+      const sim = await openStream(placed);
+      const logs = await captureOutput(async () => {
+        sim.sendConnected();
+        sim.sendStart();
+        await sim.playAudio(audio.subarray(0, 1600));
+        sim.sendStop();
+        const ended = await callUpdate(live, placed.call.callSid, (call) => call["status"] === "completed");
+        assert.equal((ended["stream"] as { mediaFrames: number }).mediaFrames, 10);
+      });
+      assert.match(logs, /Media Stream audio consumer could not start/);
+    } finally {
+      handlerFactory = undefined;
+      await live.dispose();
+    }
+  });
 });
 
 describe("Media Streams: talking back to Twilio (bidirectional)", () => {

@@ -14,10 +14,14 @@ export type AppMessageRouterOptions = Pick<ChatRealtimeOptions, "now" | "maxResu
  */
 export function createAppMessageRouter(
   appConfig: AppConfig,
-  deps: Pick<AppDependencies, "chatRoomRepository" | "chatMessageRepository" | "presenceTracker" | "rateLimitStore">,
+  deps: Pick<AppDependencies, "chatRoomRepository" | "chatMessageRepository" | "presenceTracker" | "rateLimitStore" | "transcriptService">,
   options: AppMessageRouterOptions = {},
 ): MessageRouter {
-  const router = createDefaultMessageRouter({ authorizeChannel: createChannelAuthorizer(appConfig) });
+  const authorizeChannel = createChannelAuthorizer(appConfig, {
+    // Following a call's transcript live is a read of PHI: audited before subscribing (fail closed).
+    auditTranscriptSubscribe: (callId, user) => deps.transcriptService.recordLiveAccess(callId, user),
+  });
+  const router = createDefaultMessageRouter({ authorizeChannel });
   return registerChatHandlers(router, {
     chatService: new ChatService(deps.chatRoomRepository, deps.chatMessageRepository),
     presence: deps.presenceTracker,

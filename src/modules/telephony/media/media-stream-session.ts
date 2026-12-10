@@ -35,7 +35,12 @@ export interface MediaStreamHandler {
   onMark?(name: string): void;
   /** A key pressed by the caller. Never log the digit: callers type dates of birth and numbers. */
   onDtmf?(digit: string): void;
-  onEnd?(reason: MediaStreamEndReason): void;
+  /**
+   * The stream ended. May return a promise (speech-to-text finishing the last utterance): the
+   * call's end is recorded and broadcast after it settles, waiting at most
+   * `MEDIA_HANDLER_END_TIMEOUT_MS`, so whoever sees "ended" can read the whole transcript.
+   */
+  onEnd?(reason: MediaStreamEndReason): void | Promise<void>;
 }
 
 export type MediaStreamHandlerFactory = (session: MediaStreamSession) => MediaStreamHandler | undefined;

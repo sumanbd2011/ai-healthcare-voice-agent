@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { captureOutput } from "../helpers/capture-output.js";
+import { loadConfig } from "../../src/config/index.js";
+import { createChannelAuthorizer } from "../../src/modules/realtime/channel-authorization.js";
 import type { AuthenticatedUser } from "../../src/interfaces/auth.interface.js";
 import { InMemoryPatientRepository } from "../../src/modules/patients/patient.repository.js";
 import type { SttEvent } from "../../src/modules/speech/stt/stt.types.js";
@@ -47,7 +49,7 @@ const CALL_SID = `CA${"a".repeat(32)}`;
 const staff: AuthenticatedUser = { id: "reception-1", roles: ["staff"], method: "mock" };
 const NOW = new Date("2026-12-08T10:00:00.000Z");
 
-async function setUp(wrap: (repository: InMemoryTranscriptRepository) => InMemoryTranscriptRepository = (r) => r) {
+async function setUp(wrap: (repository: InMemoryTranscriptRepository) => InMemoryTranscriptRepository = (r) => r, redaction: "standard" | "strict" = "standard") {
   const calls = new InMemoryCallRepository(new InMemoryPatientRepository());
   const { call } = await calls.upsertInbound({
     callSid: CALL_SID,
@@ -68,7 +70,7 @@ async function setUp(wrap: (repository: InMemoryTranscriptRepository) => InMemor
     repository,
     calls,
     publish: (_callId, message) => published.push(message),
-    redaction: "standard",
+    redaction,
     retentionDays: 30,
     now: () => NOW,
   });
@@ -99,16 +101,22 @@ describe("TranscriptService: STT events → stored finals + live interims", () =
   });
 
   it("finals are stored in speaking order even when an earlier write is slower", async () => {
-    const delays = [40, 20, 0];
+    let releaseFirst: () => void = () => undefined;
+    const firstHeld = new Promise<void>((resolve) => (releaseFirst = resolve));
+    const started: string[] = [];
     const { callId, repository, service } = await setUp((inner) =>
       Object.assign(Object.create(inner) as InMemoryTranscriptRepository, {
         append: async (input: NewTranscriptSegment) => {
-          await new Promise((resolve) => setTimeout(resolve, delays.shift() ?? 0));
+          started.push(input.text);
+          if (input.text === "sentence 1") await firstHeld; // the first write is slow
           return inner.append(input);
         },
       }),
     );
     for (let i = 1; i <= 3; i += 1) service.handleSttEvent(callId, final(i, `sentence ${i}`));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(started, ["sentence 1"], "the next write waits for the one before it");
+    releaseFirst();
     await service.settle();
     assert.deepEqual(
       (await repository.findAfter(callId, 0, 10)).map((s) => [s.sequence, s.text]),
@@ -152,6 +160,66 @@ describe("TranscriptService: STT events → stored finals + live interims", () =
     service.handleSttEvent(callId, final(1, "word ".repeat(1000)));
     await service.settle();
     assert.equal((await repository.findAfter(callId, 0, 1))[0]?.text.length, 4000);
+  });
+
+  it("the cut comes after redaction: markers longer than what they hide still fit the column (strict)", async () => {
+    const { callId, repository, service } = await setUp(undefined, "strict");
+    service.handleSttEvent(callId, final(1, "1234 x ".repeat(571))); // 3997 characters → 571 × "[number] x " (6281)
+    await service.settle();
+    const [stored] = await repository.findAfter(callId, 0, 1);
+    assert.equal(stored?.text.length, 4000);
+    assert.ok(stored?.text.startsWith("[number] x [number] x"));
+    assert.ok(!/\d/.test(stored?.text ?? ""));
+  });
+
+  it("never cuts a character in half (surrogate pair at the limit)", async () => {
+    const { callId, repository, service } = await setUp();
+    service.handleSttEvent(callId, final(1, `${"a".repeat(3999)}😀 more`));
+    await service.settle();
+    assert.equal((await repository.findAfter(callId, 0, 1))[0]?.text, "a".repeat(3999));
+  });
+
+  it("interim times are whole milliseconds, like the stored finals", async () => {
+    const { callId, service, published } = await setUp();
+    service.handleSttEvent(callId, { type: "transcript", segment: 1, isFinal: false, text: "hello", startMs: 100.4, endMs: 912.5, confidence: 0.8 });
+    assert.deepEqual(published[0], { event: "transcript.interim", interim: { callId, segment: 1, speaker: "caller", text: "hello", startMs: 100, endMs: 913 } });
+  });
+});
+
+describe("TranscriptService.recordLiveAccess: the live channel is audited too, fail closed", () => {
+  it("records who followed which call; unknown call → false and no row; a failed audit refuses (503), never subscribes", async () => {
+    let failAudit = false;
+    const { callId, repository, service } = await setUp((inner) =>
+      Object.assign(Object.create(inner) as InMemoryTranscriptRepository, {
+        logAccess: async (entry: Parameters<InMemoryTranscriptRepository["logAccess"]>[0]) => {
+          if (failAudit) throw new Error("database is down");
+          return inner.logAccess(entry);
+        },
+      }),
+    );
+    assert.equal(await service.recordLiveAccess(callId, staff), true);
+    assert.deepEqual((await repository.findAccess(callId)).map((row) => row.actorId), ["reception-1"]);
+    assert.equal(await service.recordLiveAccess("6f1d3c8e-2b7a-4c1e-9f00-000000000000", staff), false);
+    failAudit = true;
+    await assert.rejects(service.recordLiveAccess(callId, staff), (error: unknown) => error instanceof AppError && error.code === "SERVICE_UNAVAILABLE");
+    assert.equal((await repository.findAccess(callId)).length, 1);
+  });
+
+  it("the channel rule: staff/admin, then the audit; without an audit hook transcript channels are refused", async () => {
+    const config = loadConfig({ NODE_ENV: "test" });
+    const audited: string[] = [];
+    const authorize = createChannelAuthorizer(config, {
+      auditTranscriptSubscribe: (id) => {
+        audited.push(id);
+        return Promise.resolve(true);
+      },
+    });
+    const channel = `calls.transcript.${"a".repeat(8)}-aaaa-4aaa-8aaa-${"a".repeat(12)}`;
+    assert.equal(await authorize({ id: "d", roles: ["doctor"], method: "mock" }, channel), false);
+    assert.deepEqual(audited, [], "no audit row for a refused role");
+    assert.equal(await authorize(staff, channel), true);
+    assert.equal(audited.length, 1);
+    assert.equal(await createChannelAuthorizer(config)(staff, channel), false);
   });
 });
 
