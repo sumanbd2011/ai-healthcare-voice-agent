@@ -18,6 +18,8 @@ export interface ToolCallRecord {
   /** A refusal's code (e.g. "slot_unavailable"): fixed text, safe to log. */
   code: string | null;
   durationMs: number;
+  /** Length of the result sent back to the model: the next request must read it (a latency lever, 6.5). */
+  resultChars: number;
 }
 
 export interface TurnResult {
@@ -207,6 +209,7 @@ export class ConversationEngine {
         guardrail,
         rounds,
         tools: toolCalls.map((call) => (call.ok ? call.name : `${call.name}:${call.code ?? call.failure ?? "failed"}`)),
+        toolResultChars: toolCalls.reduce((sum, call) => sum + call.resultChars, 0),
         // Not "...Tokens": the logger redacts every key that contains "token".
         usageInput: usage.inputTokens,
         usageOutput: usage.outputTokens,
@@ -267,6 +270,7 @@ export class ConversationEngine {
             failure: outcome.ok ? null : outcome.failure,
             code: !outcome.ok && outcome.failure === "refused" ? outcome.code : null,
             durationMs: Math.round(this.now() - toolStartedAt),
+            resultChars: outcome.content.length,
           });
           conversation.addToolResult(call, outcome.content);
         }

@@ -1,0 +1,218 @@
+{
+  "source": "HAND-BUILT, NOT a recording: written from OpenAI's documented chat.completion.chunk schema (developers.openai.com, Chat Completions streaming events, read 2026-12-10). Replace or complement with live recordings at ROADMAP 9.4.",
+  "description": "Two parallel tool calls streamed in pieces, the way the documented schema allows: id, type and function.name only in each call's first piece, arguments JSON cut mid-token, the two calls' pieces interleaved by index; finish_reason tool_calls; usage chunk; [DONE].",
+  "events": [
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "role": "assistant",
+            "content": null,
+            "refusal": null
+          },
+          "logprobs": null,
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "id": "call_handbuilt_a",
+                "type": "function",
+                "function": {
+                  "name": "find_doctors",
+                  "arguments": ""
+                }
+              }
+            ]
+          },
+          "logprobs": null,
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "function": {
+                  "arguments": "{\"special"
+                }
+              }
+            ]
+          },
+          "logprobs": null,
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 1,
+                "id": "call_handbuilt_b",
+                "type": "function",
+                "function": {
+                  "name": "clinic_info",
+                  "arguments": ""
+                }
+              }
+            ]
+          },
+          "logprobs": null,
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "function": {
+                  "arguments": "ization\":\"derma"
+                }
+              }
+            ]
+          },
+          "logprobs": null,
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 1,
+                "function": {
+                  "arguments": "{}"
+                }
+              }
+            ]
+          },
+          "logprobs": null,
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "function": {
+                  "arguments": "tology\"}"
+                }
+              }
+            ]
+          },
+          "logprobs": null,
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {},
+          "logprobs": null,
+          "finish_reason": "tool_calls"
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": {
+        "prompt_tokens": 2650,
+        "completion_tokens": 41,
+        "total_tokens": 2691,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "choices": []
+    },
+    "[DONE]"
+  ]
+}

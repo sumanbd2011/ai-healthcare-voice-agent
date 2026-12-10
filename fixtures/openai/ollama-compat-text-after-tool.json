@@ -1,0 +1,606 @@
+{
+  "source": "RECORDED on 2026-12-10 from local Ollama 0.40.21 (qwen3:4b-instruct) through its OpenAI-compatible endpoint POST /v1/chat/completions. A real wire recording of the Chat Completions streaming format, but NOT from OpenAI itself (live OpenAI recordings: ROADMAP 9.4).",
+  "description": "The reply after the tool result: the first delta carries role + the first word, then a word per chunk, finish_reason stop, then usage (prompt_tokens_details.cached_tokens shows the reused prompt prefix).",
+  "request": {
+    "model": "qwen3:4b-instruct",
+    "stream": true,
+    "stream_options": {
+      "include_usage": true,
+      "include_obfuscation": false
+    },
+    "store": false,
+    "max_completion_tokens": 120,
+    "temperature": 0,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are a clinic receptionist on the phone. Use tools for facts."
+      },
+      {
+        "role": "user",
+        "content": "Which doctors do you have for skin problems?"
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_1",
+            "type": "function",
+            "function": {
+              "name": "find_doctors",
+              "arguments": "{\"specialization\":\"dermatology\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_1",
+        "content": "{\"doctors\":[{\"doctorId\":\"d1\",\"name\":\"Dr Omar Faruk\",\"specialization\":\"dermatology\",\"acceptingNewPatients\":true}]}"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "find_doctors",
+          "description": "Finds doctors by specialization.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "specialization": {
+                "type": "string",
+                "enum": [
+                  "dermatology",
+                  "cardiology"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    ]
+  },
+  "events": [
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "role": "assistant",
+            "content": "We"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " have"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " Dr"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": "."
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " Omar"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " Far"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": "uk"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": ","
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " who"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " specializes"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " in"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " dermat"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": "ology"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " and"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " is"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " currently"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " accepting"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " new"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " patients"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " for"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " skin"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " problems"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": "."
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " You"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " can"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " schedule"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " an"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " appointment"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " with"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " him"
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": "."
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {},
+          "finish_reason": "stop"
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-4KFHQIKNT3PB3VF4TN37HVR5PV",
+      "object": "chat.completion.chunk",
+      "created": 1796894132,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [],
+      "usage": {
+        "prompt_tokens": 251,
+        "prompt_tokens_details": {
+          "cached_tokens": 206
+        },
+        "completion_tokens": 32,
+        "total_tokens": 283
+      },
+      "timings": {
+        "prompt_n": 251,
+        "prompt_ms": 2428,
+        "prompt_per_token_ms": 9.673306772908367,
+        "prompt_per_second": 103.37726523887973,
+        "predicted_n": 32,
+        "predicted_ms": 7589,
+        "predicted_per_token_ms": 237.15625,
+        "predicted_per_second": 4.21662933192779
+      }
+    },
+    "[DONE]"
+  ]
+}

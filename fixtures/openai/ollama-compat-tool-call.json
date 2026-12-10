@@ -1,0 +1,115 @@
+{
+  "source": "RECORDED on 2026-12-10 from local Ollama 0.40.21 (qwen3:4b-instruct) through its OpenAI-compatible endpoint POST /v1/chat/completions. A real wire recording of the Chat Completions streaming format, but NOT from OpenAI itself (live OpenAI recordings: ROADMAP 9.4).",
+  "description": "A tool call: Ollama sends it whole in ONE delta (id, name and the complete arguments JSON text), then finish_reason tool_calls, then the usage chunk (empty choices), then [DONE]. Extra fields (system_fingerprint, timings) are ignored by the adapter.",
+  "request": {
+    "model": "qwen3:4b-instruct",
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    },
+    "max_completion_tokens": 120,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are a clinic receptionist on the phone. Use tools for facts."
+      },
+      {
+        "role": "user",
+        "content": "Which doctors do you have for skin problems?"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "find_doctors",
+          "description": "Finds doctors by specialization.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "specialization": {
+                "type": "string",
+                "enum": [
+                  "dermatology",
+                  "cardiology"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    ]
+  },
+  "events": [
+    {
+      "id": "chatcmpl-M2FGDPACN677L7DILYJFAVBO3Z",
+      "object": "chat.completion.chunk",
+      "created": 1796893729,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "SGdzVbAT3seFsT9OgasUOe60wf3qrdBv",
+                "index": 0,
+                "type": "function",
+                "function": {
+                  "name": "find_doctors",
+                  "arguments": "{\"specialization\":\"dermatology\"}"
+                }
+              }
+            ]
+          },
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-M2FGDPACN677L7DILYJFAVBO3Z",
+      "object": "chat.completion.chunk",
+      "created": 1796893729,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {},
+          "finish_reason": "tool_calls"
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-M2FGDPACN677L7DILYJFAVBO3Z",
+      "object": "chat.completion.chunk",
+      "created": 1796893729,
+      "model": "qwen3:4b-instruct",
+      "system_fingerprint": "fp_ollama",
+      "choices": [],
+      "usage": {
+        "prompt_tokens": 183,
+        "prompt_tokens_details": {
+          "cached_tokens": 5
+        },
+        "completion_tokens": 24,
+        "total_tokens": 207
+      },
+      "timings": {
+        "prompt_n": 183,
+        "prompt_ms": 5635,
+        "prompt_per_token_ms": 30.792349726775956,
+        "prompt_per_second": 32.475598935226266,
+        "predicted_n": 24,
+        "predicted_ms": 3363,
+        "predicted_per_token_ms": 140.125,
+        "predicted_per_second": 7.136485280999108
+      }
+    },
+    "[DONE]"
+  ]
+}

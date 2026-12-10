@@ -17,6 +17,7 @@ import type {
   DeepgramConfig,
   LocalSttConfig,
   OllamaConfig,
+  OpenAiConfig,
   SpeechConfig,
   SqlServerConfig,
   SttConfig,
@@ -263,6 +264,7 @@ function loadAgentConfig(env: EnvReader, isProduction: boolean): AgentConfig {
       inputUsdPerMillion: env.decimal("LLM_INPUT_USD_PER_MILLION", { defaultValue: 0, min: 0, max: 1000 }),
       outputUsdPerMillion: env.decimal("LLM_OUTPUT_USD_PER_MILLION", { defaultValue: 0, min: 0, max: 1000 }),
       ollama: provider === "ollama" ? loadOllamaConfig(env) : null,
+      openai: provider === "openai" ? loadOpenAiConfig(env) : null,
     }),
     limits: Object.freeze({
       maxTurns: env.integer("AGENT_MAX_TURNS", { defaultValue: 40, min: 1, max: 500 }),
@@ -295,6 +297,33 @@ function loadOllamaConfig(env: EnvReader): OllamaConfig {
   const keepAlive = env.string("OLLAMA_KEEP_ALIVE", "30m");
   if (!OLLAMA_KEEP_ALIVE_PATTERN.test(keepAlive)) env.addIssue('OLLAMA_KEEP_ALIVE must be a duration such as "30m", "1h" or "300s" (or -1)');
   return Object.freeze({ url, model, keepAlive });
+}
+
+const OPENAI_MODEL_PATTERN = /^[a-z0-9][a-z0-9._:/-]{0,127}$/i;
+
+/**
+ * LLM_PROVIDER=openai: the key and the model are required (no default model: D10 picks it at 9.4,
+ * and model names change). OPENAI_BASE_URL may point at another server speaking the same API; the
+ * conversation (PHI) then stays on loopback or goes over TLS, like OLLAMA_URL.
+ */
+function loadOpenAiConfig(env: EnvReader): OpenAiConfig {
+  const apiKey = env.optionalSecret("OPENAI_API_KEY", { minLength: 20 });
+  if (apiKey === null) env.addIssue("OPENAI_API_KEY is required when LLM_PROVIDER=openai (platform.openai.com → API keys)");
+  const baseUrl = env.string("OPENAI_BASE_URL", "https://api.openai.com/v1");
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    parsed = null;
+  }
+  const staysPrivate = parsed !== null && (parsed.protocol === "https:" || (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.hostname)));
+  if (parsed === null || !staysPrivate || parsed.search !== "" || parsed.hash !== "" || parsed.username !== "" || parsed.password !== "") {
+    env.addIssue("OPENAI_BASE_URL must be an https:// URL, or http:// to a loopback host (127.0.0.1, localhost, [::1]), without a query string or credentials");
+  }
+  const model = env.optionalString("OPENAI_MODEL") ?? "";
+  if (!OPENAI_MODEL_PATTERN.test(model)) env.addIssue('OPENAI_MODEL is required when LLM_PROVIDER=openai: a model name such as "gpt-4.1-mini" (decision D10, Phase 9.4)');
+  const temperature = env.optionalString("OPENAI_TEMPERATURE")?.trim().toLowerCase() === "default" ? null : env.decimal("OPENAI_TEMPERATURE", { defaultValue: 0, min: 0, max: 2 });
+  return Object.freeze({ apiKey: apiKey ?? "", baseUrl, model, temperature });
 }
 
 const DEEPGRAM_MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{0,63}$/;
@@ -524,6 +553,10 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
       ...(appConfig.agent.llm.ollama === null
         ? {}
         : { ollama: { host: new URL(appConfig.agent.llm.ollama.url).host, model: appConfig.agent.llm.ollama.model, keepAlive: appConfig.agent.llm.ollama.keepAlive } }),
+      // Never the key.
+      ...(appConfig.agent.llm.openai === null
+        ? {}
+        : { openai: { host: new URL(appConfig.agent.llm.openai.baseUrl).host, model: appConfig.agent.llm.openai.model, temperature: appConfig.agent.llm.openai.temperature } }),
     },
     database: getLoggableDatabaseConfig(appConfig.database),
   };

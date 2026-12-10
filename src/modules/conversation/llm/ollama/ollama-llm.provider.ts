@@ -1,9 +1,10 @@
 import { z } from "zod";
 
 import type { HealthCheck } from "../../../../interfaces/system.interface.js";
-import { isAbortError, isTimeoutError } from "../../../../utils/async.js";
+import { isAbortError } from "../../../../utils/async.js";
+import { abortCode, readLines } from "../http-stream.js";
 import { LLM_PROVIDER_LANGUAGES } from "../llm.constants.js";
-import { LlmError, type LlmErrorCode, type LlmEvent, type LlmFinishReason, type LlmMessage, type LlmProvider, type LlmRequest } from "../llm.types.js";
+import { LlmError, type LlmEvent, type LlmFinishReason, type LlmMessage, type LlmProvider, type LlmRequest } from "../llm.types.js";
 
 export type FetchFunction = typeof fetch;
 
@@ -39,7 +40,6 @@ const chunkSchema = z.looseObject({
   error: z.string().optional(),
 });
 
-
 /** Our messages → Ollama's chat messages (tool results name the tool and the call they answer). */
 function toOllamaMessage(message: LlmMessage): Record<string, unknown> {
   switch (message.role) {
@@ -57,10 +57,6 @@ function toOllamaMessage(message: LlmMessage): Record<string, unknown> {
     case "tool":
       return { role: "tool", tool_name: message.name, tool_call_id: message.toolCallId, content: message.content };
   }
-}
-
-function abortCode(signal: AbortSignal): LlmErrorCode {
-  return isTimeoutError(signal.reason) ? "timeout" : "aborted";
 }
 
 /** 4xx = our request or the model name is wrong (retrying will not help); anything else = unavailable. */
@@ -118,8 +114,6 @@ export function createOllamaLlmProvider({ url, model, keepAlive, fetch: fetchFn 
           throw statusError(response.status);
         }
 
-        const decoder = new TextDecoder();
-        let buffered = "";
         let sawToolCall = false;
         let finished = false;
         const handleLine = function* (line: string): Generator<LlmEvent> {
@@ -150,19 +144,10 @@ export function createOllamaLlmProvider({ url, model, keepAlive, fetch: fetchFn 
         };
 
         try {
-          for await (const bytes of response.body) {
-            buffered += decoder.decode(bytes, { stream: true });
-            let newline = buffered.indexOf("\n");
-            while (newline >= 0) {
-              const line = buffered.slice(0, newline);
-              buffered = buffered.slice(newline + 1);
-              yield* handleLine(line);
-              if (finished) return;
-              newline = buffered.indexOf("\n");
-            }
+          for await (const line of readLines(response.body)) {
+            yield* handleLine(line);
+            if (finished) return;
           }
-          buffered += decoder.decode();
-          yield* handleLine(buffered);
         } catch (error) {
           return fail(error);
         }

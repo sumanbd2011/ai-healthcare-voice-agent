@@ -15,7 +15,7 @@ import type { PatientEntity } from "../../patients/patient.entity.js";
 import type { PatientRepository } from "../../patients/patient.repository.js";
 import { defineTool, ToolRefusal, ToolRegistry, type Tool } from "../tools/tool-registry.js";
 import { MODEL_HANDOFF_REASONS, type CallSession } from "./call-session.js";
-import { nameMatches } from "./identity-check.js";
+import { nameMatches, nameWords } from "./identity-check.js";
 
 /** At most this many slots go back to the model: enough to offer a few, few enough to stay short. */
 export const MAX_SLOTS_RETURNED = 8;
@@ -47,6 +47,9 @@ export function spokenDateTime(instant: string, timeZone: string, now: Date): st
   const time = `${String(local.hour).padStart(2, "0")}:${String(local.minute).padStart(2, "0")}`;
   return `${weekday} ${String(local.day)} ${month}${year} at ${time}`;
 }
+
+/** Words a caller puts before a doctor's name ("Doctor Hossain", "Dr. Hossain"). */
+const DOCTOR_TITLES: ReadonlySet<string> = new Set(["dr", "doctor", "prof", "professor"]);
 
 const NOT_VERIFIED = () =>
   new ToolRefusal(
@@ -132,14 +135,24 @@ export function createReceptionistTools(deps: ReceptionistToolDeps, session: Cal
       name: "find_doctors",
       description: `Finds the clinic's doctors by name and/or specialization (at most ${MAX_DOCTORS_RETURNED}). Returns doctorId, name, specialization and whether they accept new patients.`,
       parameters: z.strictObject({
-        name: z.string().trim().min(1).max(100).optional().describe("A first or last name, without \"Dr\""),
+        name: z.string().trim().min(1).max(100).optional().describe("The doctor's name as the caller said it: first, last or both"),
         specialization: z.enum(SPECIALIZATIONS).optional(),
       }),
       execute: async ({ name, specialization }) => {
-        const query = listDoctorsQuerySchema.parse({ page: 1, pageSize: MAX_DOCTORS_RETURNED, search: name, specialization });
+        // Callers say "Doctor Nadia Hossain"; the search matches one name field at a time. So: search
+        // by the last word said, then keep the doctors whose name has every word said (6.5 finding).
+        // The search gets the word as said (accents kept: the database collation is accent-sensitive).
+        const spoken = (name ?? "").split(/[^\p{L}\p{N}]+/u).filter((word) => word !== "" && !DOCTOR_TITLES.has(word.toLowerCase()));
+        if (name !== undefined && spoken.length === 0) return { doctors: [], moreMatches: false };
+        const said = nameWords(spoken.join(" "));
+        const query = listDoctorsQuerySchema.parse({ page: 1, pageSize: MAX_DOCTORS_RETURNED, search: spoken.at(-1), specialization });
         const { items, pagination } = await deps.doctors.list(query, actor);
+        const found = items.filter((doctor) => {
+          const words = nameWords(doctor.fullName);
+          return said.every((word) => words.includes(word));
+        });
         return {
-          doctors: items.map((doctor) => ({
+          doctors: found.map((doctor) => ({
             doctorId: doctor.id,
             name: doctor.fullName,
             specialization: doctor.specialization,

@@ -157,6 +157,12 @@ describe("Receptionist tools", () => {
     });
     const bySpecialty = (await run("find_doctors", { specialization: "dermatology" })).body.doctors as { name: string }[];
     assert.deepEqual(bySpecialty.map((item) => item.name), ["Dr. Omar Faruk"]);
+    // Names as callers say them (6.5 finding: "Nadia Hossain" used to find nobody): titles dropped,
+    // every word must belong to the doctor, either order.
+    const names = async (name: string) => ((await run("find_doctors", { name })).body.doctors as { name: string }[]).map((item) => item.name);
+    for (const said of ["Nadia Hossain", "Doctor Nadia Hossain", "Dr. Hossain", "hossain nadia", "NADIA"]) assert.deepEqual(await names(said), ["Dr. Nadia Hossain"], said);
+    assert.deepEqual(await names("Nadia Faruk"), []);
+    assert.deepEqual(await names("Doctor"), []);
   });
 
   it("list_slots: future free slots in clinic time, at most a handful; an unknown doctor is a refusal", async () => {

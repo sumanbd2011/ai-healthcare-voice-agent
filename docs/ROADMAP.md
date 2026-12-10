@@ -333,9 +333,10 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - tool calls are logged without PHI;
   - card numbers read out in groups (split over several finals, each too short to look like a card; Phase 5 review finding 4): redaction across consecutive finals, and the agent never asks for card details.
 - [x] **6.4 Local LLM adapter: Ollama** (`LLM_PROVIDER=ollama`): streaming chat + tool calls; measured latency (time to first token, tokens/s) on this machine. (done: `docs/phase-06/step-6.4.md`; NDJSON streaming adapter (temperature 0, think off, abort on early stop, coded errors), `language-model` readiness check, recorded fixtures + fake server, warm-up (`prefill`); measured with the full receptionist (2,629-token prefix): cold first request 99 s, warm-up 104 s, then greeting first text 2.5 s, plain turn 4 s, tool turn 18 s first text; prompt read ≈ 27–31 tok/s, generation ≈ 7–8 tok/s; 60 s turn timeout default with Ollama; local = development, 1.5 s target needs 6.5 / 9.4)
-- [ ] **6.5 OpenAI streaming adapter + evaluation harness** (`LLM_PROVIDER=openai`), tested against recorded/simulated OpenAI responses:
+- [x] **6.5 OpenAI streaming adapter + evaluation harness** (`LLM_PROVIDER=openai`), tested against recorded/simulated OpenAI responses:
   - golden conversation tests run against the simulated LLM and (optionally) Ollama;
   - the live evaluation → Phase 9.4.
+  (done: `docs/phase-06/step-6.5.md`; Chat Completions SSE adapter (tool calls assembled by index, `store: false`, usage chunk, coded errors incl. `QUOTA`, abort on early stop), `OPENAI_*` config (key header-only, model required), readiness via `GET /models/<model>`; fixtures recorded from Ollama's OpenAI-compatible endpoint + hand-built documented shapes; 8 golden conversations judged on outcomes + `npm run llm:eval`; local model 5/8 → 6/8 after a `find_doctors` full-name fix + prompt `receptionist-v2`; remaining 2 = invented appointment / wrong slot (model capability → 9.4 choice); adapter live against Ollama `/v1` 3/3; tool-result size measured: ≈ 46 tokens / 1.5 s per slot on CPU)
 - [ ] **6.6 UI:** a conversation log with tool calls and handoff alerts. Then the Phase 6 close.
 
 ## Phase 7: Text-to-Speech + full real-time pipeline
@@ -348,11 +349,13 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - Barge-in: clear the audio when the caller speaks.
   - Cancellation through AbortSignal (the Week 1 Day 3 utilities).
   - Provider fallbacks: "please hold", or a backup provider.
+  - A fixed handoff line when `transfer_to_human` runs (6.5: the local model said "you are now speaking to a member of staff" while transferring).
 - [ ] **7.5 Latency budget + measurement**
   - A per-turn timeline, from end of speech to first audio byte.
   - Targets: p50 < 1.5 s, p95 < 2.5 s (designed for these; local CPU numbers are reported as they are, not used to loosen them).
   - Metrics stored per turn, labelled with the provider combination.
   - A load test with simulated providers.
+  - Levers measured at 6.5: the first audio waits for the first whole SENTENCE (output guard, 6.3); tool results cost ≈ 46 tokens per `list_slots` slot (≈ 1.5 s each on the local CPU): fewer slots or no duplicated `startsAt`/`when` if the chosen model needs it.
 - [ ] **7.6 UI:** latency and call-quality analytics. Then the Phase 7 close.
 
 ## Phase 8: Production readiness
@@ -465,10 +468,13 @@ against simulators and recorded responses; this phase only proves it against the
   7. Wrong key test: set a wrong `DEEPGRAM_API_KEY` → `error: provider-rejected`, no retries. Put the right key back.
   8. A 5.1 local voice test call with `STT_PROVIDER=deepgram`, staying silent for ~20 s in the middle → the log's `Speech-to-text finished` line shows `provider: "deepgram"`, `finals ≥ 1`, the latency figures, and NO `Deepgram connection silent` warning (proves Deepgram answers pings / KeepAlive keeps it open: the one assumption the fake server cannot prove). Transcript panel: after 5.5.
   9. With the recording from step 5, ask Claude to check the message order the Phase 5 review could not observe: does an `UtteranceEnd` ever arrive after the next utterance has started (the assembler ignores such late ones), and does Deepgram ever accept a connection and then close it (the backoff then restarts only after a healthy connection)?
-- [ ] **9.4 OpenAI live LLM** (adapter: 6.5; exact steps finalized when 6.5 is built)
-  1. OpenAI API key + a **billing limit** → `.env`: `OPENAI_API_KEY`, `LLM_PROVIDER=openai`; choose the model (decision D10) by measured latency and price.
-  2. Run the live evaluation harness (command added in 6.5).
-  3. A 5.1 voice test call through the whole pipeline; compare time to first token with Ollama (6.4).
+- [ ] **9.4 OpenAI live LLM** (adapter + evaluation harness: 6.5, `docs/phase-06/step-6.5.md`)
+  1. platform.openai.com: create a project API key and set a **monthly budget / spend limit** for the project (a 429 `QUOTA` in the log means it was reached).
+  2. `.env`: `LLM_PROVIDER=openai`, `OPENAI_API_KEY=<key>`, `OPENAI_MODEL=<candidate>`, and the candidate's prices from the pricing page as `LLM_INPUT_USD_PER_MILLION` / `LLM_OUTPUT_USD_PER_MILLION` (the per-call cost limit and the eval's cost line use them). A reasoning model needs `OPENAI_TEMPERATURE=default` (it refuses other temperatures) and a larger `LLM_MAX_OUTPUT_TOKENS` (reasoning tokens count against it).
+  3. `npm run dev`, then `curl.exe -s http://localhost:3000/api/v1/health/ready` → `language-model` ok (a 401 = wrong key, `MODEL_MISSING` = the key's project cannot use that model).
+  4. `npm run llm:eval -- --repeat 3` for each candidate model (decision D10): write down passed runs, first-text median/p95, turn median/p95 and the cost line; pick the model; record the choice in the D10 row. Expect every case to pass; a failing case is a prompt or tool finding (6.5 found three with the local model).
+  5. Record live fixtures: ask Claude to add `--record` to `llm:eval` (saves the raw SSE of one case to `fixtures/openai/live-*.json`) and a test that replays them; the hand-built `documented-*` fixtures stay as documented-shape tests. Check two things the docs leave open: does OpenAI ever send an `error` event inside a stream, and do tool-call deltas repeat the name?
+  6. A 5.1 voice test call through the whole pipeline; compare time to first text with Ollama (6.4/6.5) and against the 7.5 targets.
 - [ ] **9.5 ElevenLabs live TTS** (adapter: 7.3; exact steps finalized when 7.3 is built)
   1. ElevenLabs API key + a chosen voice → `.env`: `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `TTS_PROVIDER=elevenlabs`.
   2. Run the optional live test (command added in 7.3).

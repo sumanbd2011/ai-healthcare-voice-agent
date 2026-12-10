@@ -1,0 +1,115 @@
+{
+  "source": "HAND-BUILT, NOT a recording: written from OpenAI's documented chat.completion.chunk schema (developers.openai.com, Chat Completions streaming events, read 2026-12-10). Replace or complement with live recordings at ROADMAP 9.4.",
+  "description": "A text reply cut by max_completion_tokens: the first delta has role and empty content, text pieces follow (a piece may end mid-word), finish_reason length, usage chunk, [DONE].",
+  "events": [
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "role": "assistant",
+            "content": ""
+          },
+          "logprobs": null,
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": "Dr Hossain has"
+          },
+          "logprobs": null,
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " a free time on Tues"
+          },
+          "logprobs": null,
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": "day at half past"
+          },
+          "logprobs": null,
+          "finish_reason": null
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": null,
+      "choices": [
+        {
+          "index": 0,
+          "delta": {},
+          "logprobs": null,
+          "finish_reason": "length"
+        }
+      ]
+    },
+    {
+      "id": "chatcmpl-handbuilt0001",
+      "object": "chat.completion.chunk",
+      "created": 1796894000,
+      "model": "gpt-example",
+      "system_fingerprint": "fp_example",
+      "usage": {
+        "prompt_tokens": 2702,
+        "completion_tokens": 12,
+        "total_tokens": 2714,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "choices": []
+    },
+    "[DONE]"
+  ]
+}

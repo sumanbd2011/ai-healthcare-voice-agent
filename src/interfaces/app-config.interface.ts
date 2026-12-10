@@ -180,8 +180,20 @@ export interface OllamaConfig {
   readonly keepAlive: string;
 }
 
+/** LLM_PROVIDER=openai (step 6.5; live use and the model choice: Phase 9.4). */
+export interface OpenAiConfig {
+  /** OPENAI_API_KEY (secret): only in the Authorization header, never logged. */
+  readonly apiKey: string;
+  /** OPENAI_BASE_URL (default https://api.openai.com/v1): https, or plain http only to a loopback host (a compatible local server). */
+  readonly baseUrl: string;
+  /** OPENAI_MODEL (required: decision D10, chosen at 9.4 by measured latency and price). */
+  readonly model: string;
+  /** OPENAI_TEMPERATURE (default 0; "default" = not sent, for models that accept only their own). */
+  readonly temperature: number | null;
+}
+
 export interface LlmConfig {
-  /** LLM_PROVIDER: none | simulated | ollama (OpenAI in 6.5). */
+  /** LLM_PROVIDER: none | simulated | ollama | openai. */
   readonly provider: LlmProviderName;
   /** LLM_LANGUAGE (BCP 47, default en): one the provider supports (D9). */
   readonly language: string;
@@ -197,6 +209,8 @@ export interface LlmConfig {
   readonly outputUsdPerMillion: number;
   /** null unless LLM_PROVIDER=ollama. */
   readonly ollama: OllamaConfig | null;
+  /** null unless LLM_PROVIDER=openai. */
+  readonly openai: OpenAiConfig | null;
 }
 
 /** Per-call guardrails (step 6.3): reaching one hands the call to staff. Checked before each turn. */
