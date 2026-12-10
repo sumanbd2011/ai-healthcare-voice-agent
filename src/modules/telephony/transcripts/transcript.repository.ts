@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { ExpiringStore } from "../../../interfaces/maintenance.interface.js";
 import type { CallRepository } from "../call.repository.js";
+import type { AgentTurnRecord } from "./agent-turn.js";
 
 export const TRANSCRIPT_SPEAKERS = ["caller", "agent"] as const;
 export type TranscriptSpeaker = (typeof TRANSCRIPT_SPEAKERS)[number];
@@ -23,10 +24,12 @@ export interface TranscriptSegmentEntity {
   confidence: number | null;
   /** How many items redaction replaced in this segment. */
   redactions: number;
+  /** Agent segments (step 6.6): how the reply came about (no PHI). Null for the caller's words. */
+  agentTurn: AgentTurnRecord | null;
   createdAt: string;
 }
 
-export type NewTranscriptSegment = Omit<TranscriptSegmentEntity, "id" | "sequence">;
+export type NewTranscriptSegment = Omit<TranscriptSegmentEntity, "id" | "sequence" | "agentTurn"> & { agentTurn?: AgentTurnRecord | null };
 
 /** Who read a transcript (never what they read). */
 export interface TranscriptAccessEntry {
@@ -80,7 +83,7 @@ export class InMemoryTranscriptRepository implements TranscriptRepository {
     // No await between reading and writing the counter: two appends can't get the same number.
     const sequence = (this.counters.get(call.id) ?? 0) + 1;
     this.counters.set(call.id, sequence);
-    const segment: TranscriptSegmentEntity = { ...input, callId: call.id, id: randomUUID(), sequence };
+    const segment: TranscriptSegmentEntity = { ...input, agentTurn: input.agentTurn ?? null, callId: call.id, id: randomUUID(), sequence };
     const list = this.segments.get(call.id) ?? [];
     list.push(segment);
     this.segments.set(call.id, list);

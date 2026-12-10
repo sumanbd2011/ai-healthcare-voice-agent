@@ -1,0 +1,172 @@
+import type { AppConfig } from "../../../interfaces/app-config.interface.js";
+import { logger } from "../../../utils/logger.js";
+import type { SttEvent } from "../../speech/stt/stt.types.js";
+import type { CallEntity, CallRepository } from "../../telephony/call.repository.js";
+import { AGENT_TURN_MAX_TOOLS, type AgentTurnRecord } from "../../telephony/transcripts/agent-turn.js";
+import type { TranscriptService } from "../../telephony/transcripts/transcript.service.js";
+import type { LlmProvider } from "../llm/llm.types.js";
+import type { AgentTurn, CallAgent } from "./call-agent.js";
+import type { HandoffReason } from "./call-session.js";
+import { createCallAgent } from "./receptionist.factory.js";
+import type { ReceptionistToolDeps } from "./receptionist-tools.js";
+
+export interface CallAgentsOptions {
+  config: Pick<AppConfig, "clinic" | "agent">;
+  provider: LlmProvider;
+  tools: ReceptionistToolDeps;
+  calls: Pick<CallRepository, "findById" | "recordHandoff">;
+  transcripts: Pick<TranscriptService, "recordAgentReply">;
+  /** Told when a call changes (the handoff): `deps.callEvents` broadcasts it on `calls.live`. */
+  onCallChanged: (call: CallEntity) => void;
+  now?: () => Date;
+}
+
+interface LiveAgent {
+  /** Created and greeted; null = the call is unknown or the agent could not start. */
+  ready: Promise<CallAgent | null>;
+  /** The turns of this call, one at a time, in order. */
+  chain: Promise<void>;
+  /** Caller finals not answered yet (several arrive while a slow turn runs: answered together). */
+  pending: { text: string; atMs: number }[];
+  /** Aborted when the call ends: a turn in progress stops, nothing more is answered. */
+  stop: AbortController;
+  /** The handoff that happened during the current turn (recorded with its reply). */
+  turnHandoff: HandoffReason | null;
+}
+
+/**
+ * The receptionist on live calls, in TEXT mode (step 6.6): it hears the caller's final transcripts
+ * and answers them, but cannot speak yet (text-to-speech and barge-in come with Phase 7). Each reply
+ * is stored as an AGENT transcript segment with how it came about (tools, outcome, guardrail; no
+ * PHI), so staff can follow the conversation live; a handoff is recorded on the call and broadcast
+ * on `calls.live` so they are alerted.
+ *
+ * Lifecycle (driven by the call's speech-to-text handler): `start` when the stream starts (the
+ * greeting), `hear` for each caller final, `finish` after the stream's last final (aborts a turn
+ * in progress: the caller has gone). Every failure is logged with a reason and never ends the call.
+ */
+export class CallAgents {
+  private readonly options: CallAgentsOptions;
+  private readonly now: () => Date;
+  private readonly live = new Map<string, LiveAgent>();
+
+  constructor(options: CallAgentsOptions) {
+    this.options = options;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  /** How many calls have an agent right now. */
+  get size(): number {
+    return this.live.size;
+  }
+
+  start(callId: string): void {
+    if (this.live.has(callId)) return;
+    const state: LiveAgent = { ready: Promise.resolve(null), chain: Promise.resolve(), pending: [], stop: new AbortController(), turnHandoff: null };
+    this.live.set(callId, state);
+    state.ready = this.create(callId, state).catch((error: unknown) => {
+      logger.error("Voice agent could not start", { callId, error: error instanceof Error ? error.name : "unknown" });
+      return null;
+    });
+    state.chain = state.ready.then(() => undefined);
+  }
+
+  /** The speech-to-text listener: the caller's FINAL words are answered (in order). Never throws. */
+  hear(callId: string, event: SttEvent): void {
+    const state = this.live.get(callId);
+    if (state === undefined || state.stop.signal.aborted) return;
+    if (event.type !== "transcript" || !event.isFinal || event.text.trim() === "") return;
+    state.pending.push({ text: event.text.trim(), atMs: event.endMs });
+    state.chain = state.chain.then(() => this.answerPending(callId, state));
+  }
+
+  /** Resolves when the call's agent has answered everything it heard so far (nothing is aborted). */
+  async whenIdle(callId: string): Promise<void> {
+    const state = this.live.get(callId);
+    if (state === undefined) return;
+    let chain: Promise<void>;
+    do {
+      chain = state.chain;
+      await chain;
+    } while (chain !== state.chain);
+  }
+
+  /** The call's audio has ended: stop the turn in progress, answer nothing more, log the call summary. */
+  async finish(callId: string): Promise<void> {
+    const state = this.live.get(callId);
+    if (state === undefined) return;
+    state.stop.abort();
+    state.pending.length = 0;
+    await state.chain;
+    (await state.ready)?.logSummary();
+    this.live.delete(callId);
+  }
+
+  /** Shutdown: every call's agent. */
+  async finishAll(): Promise<void> {
+    await Promise.all([...this.live.keys()].map((callId) => this.finish(callId)));
+  }
+
+  private async create(callId: string, state: LiveAgent): Promise<CallAgent | null> {
+    const call = await this.options.calls.findById(callId);
+    if (call === undefined) return null;
+    const agent = createCallAgent({
+      config: this.options.config,
+      provider: this.options.provider,
+      tools: this.options.tools,
+      call: { id: call.id, fromNumber: call.fromNumber },
+      onHandoff: (handoff) => {
+        state.turnHandoff = handoff.reason;
+        this.recordHandoff(call.id, handoff.reason, handoff.at);
+      },
+      now: this.now,
+    });
+    await this.reply(callId, state, agent, null, 0);
+    return agent;
+  }
+
+  private async answerPending(callId: string, state: LiveAgent): Promise<void> {
+    if (state.pending.length === 0 || state.stop.signal.aborted) return;
+    const agent = await state.ready;
+    if (agent === null) return;
+    const finals = state.pending.splice(0);
+    await this.reply(callId, state, agent, finals.map((final) => final.text).join(" "), finals.at(-1)?.atMs ?? 0);
+  }
+
+  private async reply(callId: string, state: LiveAgent, agent: CallAgent, said: string | null, atMs: number): Promise<void> {
+    state.turnHandoff = null;
+    try {
+      const options = { signal: state.stop.signal };
+      const turn = said === null ? await agent.greet(options) : await agent.respond(said, options);
+      this.options.transcripts.recordAgentReply(callId, { text: turn.text, atMs, turn: toAgentTurnRecord(turn, said === null, state.turnHandoff) });
+    } catch (error) {
+      logger.error("Voice agent turn failed", { callId, error: error instanceof Error ? error.name : "unknown" });
+    }
+  }
+
+  private recordHandoff(callId: string, reason: HandoffReason, at: Date): void {
+    logger.warn("Call handed to staff", { callId, reason });
+    void this.options.calls
+      .recordHandoff(callId, { reason, at: at.toISOString() })
+      .then((call) => {
+        if (call !== undefined) this.options.onCallChanged(call);
+      })
+      .catch((error: unknown) => {
+        logger.error("Call handoff not recorded", { callId, error: error instanceof Error ? error.name : "unknown" });
+      });
+  }
+}
+
+/** What is kept about a reply: names, codes and timings, never words, arguments or results. */
+export function toAgentTurnRecord(turn: AgentTurn, greeting: boolean, handoff: HandoffReason | null): AgentTurnRecord {
+  return {
+    kind: turn.kind,
+    greeting,
+    outcome: turn.turn?.outcome ?? null,
+    guardrail: turn.turn?.guardrail ?? null,
+    tools: (turn.turn?.toolCalls ?? []).slice(0, AGENT_TURN_MAX_TOOLS).map((call) => ({ name: call.name, ok: call.ok, code: call.code ?? call.failure })),
+    firstTextMs: turn.turn?.firstTextMs ?? null,
+    totalMs: turn.turn?.totalMs ?? 0,
+    handoff,
+  };
+}

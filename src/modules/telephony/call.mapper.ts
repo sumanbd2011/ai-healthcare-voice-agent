@@ -29,6 +29,7 @@ export function toCallResponse(call: CallEntity): CallResponseDto {
       mediaFrames: call.mediaFrames,
       audioSeconds: Math.round((call.mediaBytes / MULAW_BYTES_PER_SECOND) * 100) / 100,
     },
+    handoff: call.handoff === null ? null : { reason: call.handoff.reason, at: call.handoff.at },
     updatedAt: call.updatedAt,
   };
 }

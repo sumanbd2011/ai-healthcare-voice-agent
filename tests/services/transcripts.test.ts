@@ -10,6 +10,7 @@ import { InMemoryPatientRepository } from "../../src/modules/patients/patient.re
 import type { SttEvent } from "../../src/modules/speech/stt/stt.types.js";
 import { InMemoryCallRepository } from "../../src/modules/telephony/call.repository.js";
 import { endsWithDigits, passesLuhn, redactCardsAcross, redactTranscript, startsWithDigits } from "../../src/modules/telephony/transcripts/transcript-redaction.js";
+import type { AgentTurnRecord } from "../../src/modules/telephony/transcripts/agent-turn.js";
 import { InMemoryTranscriptRepository, type NewTranscriptSegment } from "../../src/modules/telephony/transcripts/transcript.repository.js";
 import { CARD_HOLD_MS, TranscriptService, type TranscriptLiveMessage } from "../../src/modules/telephony/transcripts/transcript.service.js";
 import { AppError } from "../../src/utils/app-error.js";
@@ -95,7 +96,7 @@ describe("TranscriptService: STT events → stored finals + live interims", () =
       {
         event: "transcript.segment",
         callId,
-        segment: { sequence: 1, speaker: "caller", text: "My card is [card number].", startMs: 1100, endMs: 1900, confidence: 0.9, redactions: 1, createdAt: NOW.toISOString() },
+        segment: { sequence: 1, speaker: "caller", text: "My card is [card number].", startMs: 1100, endMs: 1900, confidence: 0.9, redactions: 1, createdAt: NOW.toISOString(), agentTurn: null },
       },
     ]);
     assert.deepEqual((await repository.findAfter(callId, 0, 10)).map((s) => s.text), ["My card is [card number]."]);
@@ -323,5 +324,35 @@ describe("Card numbers read in groups over several finals (step 6.3)", () => {
       await clock.run(service.settle(callId));
       assert.deepEqual((await repository.findAfter(callId, 3, 10)).map((s) => s.text), ["My number is 4111"]);
     });
+  });
+});
+
+describe("TranscriptService.recordAgentReply: the agent's words in the transcript (step 6.6)", () => {
+  const turn: AgentTurnRecord = { kind: "model", greeting: false, outcome: "answered", guardrail: null, tools: [], firstTextMs: 640, totalMs: 1300, handoff: null };
+
+  it("stored as an agent segment at the caller's end time, with its turn record; broadcast like a final", async () => {
+    const { callId, repository, service, published } = await setUp();
+    service.recordAgentReply(callId, { text: "Dr Omar Faruk can see you on Tuesday.", atMs: 2400.6, turn });
+    service.recordAgentReply(callId, { text: "   ", atMs: 2500, turn });
+    await service.settle(callId);
+    const stored = await repository.findAfter(callId, 0, 10);
+    assert.deepEqual(stored.map((s) => [s.speaker, s.text, s.startMs, s.endMs, s.confidence]), [["agent", "Dr Omar Faruk can see you on Tuesday.", 2401, 2401, null]]);
+    assert.deepEqual(stored[0]?.agentTurn, turn);
+    assert.equal(published.length, 1);
+    assert.deepEqual(published[0]?.event === "transcript.segment" ? published[0].segment.agentTurn : undefined, turn);
+  });
+
+  it("a caller run held for a card number is stored first (speaking order), and the agent's words are redacted too", async () => {
+    const { callId, repository, service } = await setUp();
+    service.handleSttEvent(callId, final(1, "My card is 4111 1111"));
+    service.recordAgentReply(callId, { text: "I can't take 4111 1111 1111 1111 on the phone.", atMs: 2000, turn });
+    await service.settle(callId);
+    assert.deepEqual(
+      (await repository.findAfter(callId, 0, 10)).map((s) => [s.sequence, s.speaker, s.text, s.redactions]),
+      [
+        [1, "caller", "My card is 4111 1111", 0],
+        [2, "agent", "I can't take [card number] on the phone.", 1],
+      ],
+    );
   });
 });

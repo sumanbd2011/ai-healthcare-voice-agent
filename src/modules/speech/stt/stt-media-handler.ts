@@ -10,6 +10,8 @@ export interface SttHandlerOptions {
   provider: SttProvider;
   language: string;
   onEvent?: SttEventListener;
+  /** Called once the call's STT stream is open (6.6: the voice agent starts with it). Must not throw. */
+  onStarted?: (callId: string) => void;
   /**
    * Awaited after the call's STT stream has finished (its last final passed to `onEvent`): e.g.
    * until that final is stored. The media server records the call's end after this.
@@ -47,7 +49,7 @@ function median(values: readonly number[]): number | null {
  * speech-to-text stream: one STT stream per call, every inbound frame forwarded, events passed on.
  * Logs only counts and timings: transcripts are PHI.
  */
-export function createSttHandlerFactory({ provider, language, onEvent, onFinished, now = () => performance.now() }: SttHandlerOptions): MediaStreamHandlerFactory {
+export function createSttHandlerFactory({ provider, language, onEvent, onStarted, onFinished, now = () => performance.now() }: SttHandlerOptions): MediaStreamHandlerFactory {
   return (session) => {
     const callId = session.callId;
     const stats: SttCallStats = { frames: 0, utterances: 0, interims: 0, finals: 0, errors: 0, finalLatenciesMs: [] };
@@ -81,6 +83,12 @@ export function createSttHandlerFactory({ provider, language, onEvent, onFinishe
         listenerFailed = true;
       }
     });
+
+    try {
+      onStarted?.(callId);
+    } catch (error) {
+      logger.warn("Speech-to-text start listener failed", { callId, error: error instanceof Error ? error.name : "unknown" });
+    }
 
     const handler: MediaStreamHandler = {
       onAudio(frame) {

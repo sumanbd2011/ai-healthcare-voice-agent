@@ -31,7 +31,8 @@ export async function startRealtimeTestServer({ env = {}, overrides = {}, router
   const { createAppMessageRouter } = await import("../../src/realtime-router.js");
   const { createWebSocketEndpoints } = await import("../../src/websocket-endpoints.js");
 
-  const config = loadConfig({ NODE_ENV: "development", LOG_LEVEL: "error", RATE_LIMIT_MAX_REQUESTS: "100000", ...env });
+  // The voice agent answers development calls by default; tests about calls opt in with AGENT_ON_CALLS: "true".
+  const config = loadConfig({ NODE_ENV: "development", LOG_LEVEL: "error", RATE_LIMIT_MAX_REQUESTS: "100000", AGENT_ON_CALLS: "false", ...env });
   const deps = createDependencies(config, overrides);
   const http = createServer(createApp(config, deps));
   const websockets = createWebSocketEndpoints(config, deps, { router: createAppMessageRouter(config, deps, routerOptions), media });

@@ -6121,6 +6121,38 @@
               "audioSeconds"
             ]
           },
+          "handoff": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "caller-request",
+                      "emergency",
+                      "cannot-help",
+                      "verification-failed",
+                      "limit-reached"
+                    ]
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "at"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The voice agent handed the call to staff (first reason, when); null = not handed off"
+          },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
@@ -6142,7 +6174,138 @@
           "endedAt",
           "durationSeconds",
           "stream",
+          "handoff",
           "updatedAt"
+        ]
+      },
+      "AgentTurn": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "model",
+              "emergency",
+              "limit",
+              "held"
+            ],
+            "description": "model = the model answered; emergency / limit / held = a fixed reply (the model was not asked)"
+          },
+          "greeting": {
+            "type": "boolean",
+            "description": "The agent's first words when the call was answered"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "answered",
+                  "length",
+                  "tool-limit",
+                  "failed",
+                  "aborted",
+                  "blocked"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model's outcome (null for a fixed reply)"
+          },
+          "guardrail": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The output guard's code when it blocked a sentence, e.g. medical-advice"
+          },
+          "tools": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "code": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "A refusal or failure code, e.g. not_verified"
+                }
+              },
+              "required": [
+                "name",
+                "ok",
+                "code"
+              ]
+            },
+            "description": "Tools the agent ran this turn, in order"
+          },
+          "firstTextMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the caller's words to the first complete sentence"
+          },
+          "totalMs": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "handoff": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "caller-request",
+                  "emergency",
+                  "cannot-help",
+                  "verification-failed",
+                  "limit-reached"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The call was handed to staff during this turn"
+          }
+        },
+        "required": [
+          "kind",
+          "greeting",
+          "outcome",
+          "guardrail",
+          "tools",
+          "firstTextMs",
+          "totalMs",
+          "handoff"
         ]
       },
       "TranscriptSegmentResponse": {
@@ -6189,6 +6352,17 @@
             "maximum": 9007199254740991,
             "description": "Items redaction replaced in this segment"
           },
+          "agentTurn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentTurn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Agent segments: how the reply came about (no PHI); null for the caller"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -6203,6 +6377,7 @@
           "endMs",
           "confidence",
           "redactions",
+          "agentTurn",
           "createdAt"
         ]
       },

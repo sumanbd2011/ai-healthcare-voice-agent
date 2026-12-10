@@ -170,6 +170,7 @@ describe("calls.live channel", () => {
       streamEndedAt: null,
       mediaFrames: 0,
       mediaBytes: 0,
+      handoff: { reason: "emergency", at },
       createdAt: at,
       updatedAt: at,
       version: "0000000000000001",
@@ -179,6 +180,7 @@ describe("calls.live channel", () => {
     const text = JSON.stringify(sent[0]?.data);
     assert.match(text, /"event":"call.updated"/);
     assert.match(text, /"fromMasked":"\*\*\*0142"/);
+    assert.match(text, /"handoff":\{"reason":"emergency","at":"2026-12-07T09:00:00.000Z"\}/);
     assert.equal(text.includes("5555550142"), false);
     assert.equal(text.includes("5555550100"), false);
   });

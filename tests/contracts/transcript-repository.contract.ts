@@ -7,6 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { after, describe, it } from "node:test";
 
 import type { CallRepository } from "../../src/modules/telephony/call.repository.js";
+import type { AgentTurnRecord } from "../../src/modules/telephony/transcripts/agent-turn.js";
 import type { NewTranscriptSegment, TranscriptRepository } from "../../src/modules/telephony/transcripts/transcript.repository.js";
 
 export interface TranscriptRepositories {
@@ -74,13 +75,37 @@ export function describeTranscriptRepositoryContract(name: string, options: Tran
       assert.equal(first.callId, callId);
       assert.deepEqual(
         { ...first, id: "x" },
-        { id: "x", callId, sequence: 1, speaker: "caller", text: "I would like to book an appointment.", startMs: 400, endMs: 2200, confidence: 0.95, redactions: 0, createdAt: iso(T0) },
+        { id: "x", callId, sequence: 1, speaker: "caller", text: "I would like to book an appointment.", startMs: 400, endMs: 2200, confidence: 0.95, redactions: 0, createdAt: iso(T0), agentTurn: null },
       );
       assert.equal(second.sequence, 2);
       assert.equal(second.text, "Café ✓ বাংলা [card number]");
       assert.equal(second.confidence, null);
       assert.equal(second.speaker, "agent");
       assert.equal(second.redactions, 1);
+    });
+
+    it("an agent segment keeps its turn record (kinds, tools, timings, handoff); caller segments have none", async () => {
+      const { calls, transcripts } = await options.create();
+      const callId = await newCall(calls);
+      const turn: AgentTurnRecord = {
+        kind: "model",
+        greeting: false,
+        outcome: "answered",
+        guardrail: null,
+        tools: [
+          { name: "verify_identity", ok: true, code: null },
+          { name: "book_appointment", ok: false, code: "slot_unavailable" },
+        ],
+        firstTextMs: 812,
+        totalMs: 2450,
+        handoff: "caller-request",
+      };
+      await transcripts.append(segment(callId));
+      const stored = await transcripts.append(segment(callId, { speaker: "agent", text: "Your appointment is booked.", startMs: 2600, endMs: 2600, confidence: null, agentTurn: turn }));
+      assert.deepEqual(stored?.agentTurn, turn);
+      const [caller, agent] = await transcripts.findAfter(callId, 0, 10);
+      assert.equal(caller?.agentTurn, null);
+      assert.deepEqual(agent?.agentTurn, turn);
     });
 
     it("text of exactly TRANSCRIPT_TEXT_MAX (4000) characters is stored whole (the service never sends more)", async () => {

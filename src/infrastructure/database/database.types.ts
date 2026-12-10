@@ -208,6 +208,9 @@ export interface CallsTable {
   /** Lowercase hex SHA-256 of the one-time Media Stream token. */
   StreamTokenHash: string | null;
   StreamTokenExpiresAt: Date | null;
+  /** Handed to staff (step 6.6): a HANDOFF_REASONS value (CK_Calls_Handoff), first reason wins. */
+  HandoffReason: ColumnType<string | null, string | null | undefined, string | null>;
+  HandoffAt: ColumnType<Date | null, Date | null | undefined, Date | null>;
   CreatedAt: Date;
   UpdatedAt: Date;
   RowVersion: ColumnType<Buffer, never, never>;
@@ -226,6 +229,8 @@ export interface CallTranscriptSegmentsTable {
   EndMs: number;
   Confidence: number | null;
   Redactions: ColumnType<number, number | undefined, number>;
+  /** Agent segments only (step 6.6): JSON of how the reply came about (no PHI: tool names and codes). */
+  AgentTurn: ColumnType<string | null, string | null | undefined, string | null>;
   CreatedAt: Date;
 }
 

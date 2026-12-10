@@ -6,7 +6,8 @@ import { getRequestContext } from "../../../utils/request-context.js";
 import type { SttEvent } from "../../speech/stt/stt.types.js";
 import type { CallRepository } from "../call.repository.js";
 import { endsWithDigits, redactCardsAcross, redactTranscript, startsWithDigits, type TranscriptRedactionMode } from "./transcript-redaction.js";
-import { TRANSCRIPT_TEXT_MAX, type TranscriptRepository, type TranscriptSpeaker } from "./transcript.repository.js";
+import type { AgentTurnRecord } from "./agent-turn.js";
+import { TRANSCRIPT_TEXT_MAX, type NewTranscriptSegment, type TranscriptRepository, type TranscriptSpeaker } from "./transcript.repository.js";
 import {
   toTranscriptSegmentResponse,
   type TranscriptInterimDto,
@@ -180,29 +181,51 @@ export class TranscriptService {
     this.store(callId, run.finals);
   }
 
-  /** Redacts card numbers across the run, then queues one write per final (in order). */
-  private store(callId: string, finals: readonly HeldFinal[]): void {
-    const across = redactCardsAcross(finals.map((final) => final.text));
-    finals.forEach((final, index) => {
-      const extra = across[index] ?? { text: final.text, redactions: 0 };
-      this.enqueueWrite(callId, final, cutText(extra.text, TRANSCRIPT_TEXT_MAX), final.redactions + extra.redactions);
+  /**
+   * The voice agent's reply (step 6.6): redacted like the caller's words (the agent may repeat
+   * digits), stored as an AGENT segment with how it came about, in the same per-call write chain.
+   * A caller run held for card numbers is stored first, so the order stays caller → agent.
+   * `atMs` = the audio position the reply answers (the caller's last words; 0 for the greeting). Never throws.
+   */
+  recordAgentReply(callId: string, reply: { text: string; atMs: number; turn: AgentTurnRecord }): void {
+    if (reply.text.trim() === "") return;
+    this.release(callId);
+    const redacted = redactTranscript(reply.text.slice(0, 2 * TRANSCRIPT_TEXT_MAX), this.redaction, { interim: false });
+    const atMs = Math.max(0, Math.round(reply.atMs));
+    this.enqueueWrite(callId, {
+      speaker: "agent",
+      text: cutText(redacted.text, TRANSCRIPT_TEXT_MAX),
+      startMs: atMs,
+      endMs: atMs,
+      confidence: null,
+      redactions: redacted.redactions,
+      agentTurn: reply.turn,
+      createdAt: this.now().toISOString(),
     });
   }
 
-  private enqueueWrite(callId: string, { event, speaker, createdAt }: HeldFinal, text: string, redactions: number): void {
+  /** Redacts card numbers across the run, then queues one write per final (in order). */
+  private store(callId: string, finals: readonly HeldFinal[]): void {
+    const across = redactCardsAcross(finals.map((final) => final.text));
+    finals.forEach(({ event, speaker, createdAt, redactions }, index) => {
+      const extra = across[index] ?? { text: finals[index]?.text ?? "", redactions: 0 };
+      this.enqueueWrite(callId, {
+        speaker,
+        text: cutText(extra.text, TRANSCRIPT_TEXT_MAX),
+        startMs: Math.max(0, Math.round(event.startMs)),
+        endMs: Math.max(0, Math.round(event.startMs), Math.round(event.endMs)),
+        confidence: event.confidence,
+        redactions: redactions + extra.redactions,
+        createdAt,
+      });
+    });
+  }
+
+  private enqueueWrite(callId: string, input: Omit<NewTranscriptSegment, "callId">): void {
     const previous = this.writes.get(callId) ?? Promise.resolve();
     const write = previous.then(async () => {
       try {
-        const segment = await this.repository.append({
-          callId,
-          speaker,
-          text,
-          startMs: Math.max(0, Math.round(event.startMs)),
-          endMs: Math.max(0, Math.round(event.startMs), Math.round(event.endMs)),
-          confidence: event.confidence,
-          redactions,
-          createdAt,
-        });
+        const segment = await this.repository.append({ callId, ...input });
         if (segment === undefined) {
           logger.warn("Transcript segment not stored: unknown call", { callId });
           return;

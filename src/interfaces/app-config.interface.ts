@@ -229,6 +229,12 @@ export interface CallLimitsConfig {
 export interface AgentConfig {
   /** CLINIC_NAME (default "the clinic"): how the receptionist names the clinic. */
   readonly clinicName: string;
+  /**
+   * AGENT_ON_CALLS (default true in development, false in test; refused in production until the
+   * agent can speak, Phase 7): the receptionist answers live calls in TEXT mode (step 6.6). Needs a
+   * speech-to-text and a conversation provider.
+   */
+  readonly onCalls: boolean;
   readonly llm: LlmConfig;
   readonly limits: CallLimitsConfig;
 }

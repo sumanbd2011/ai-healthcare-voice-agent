@@ -4,12 +4,14 @@ import { runQuery } from "../../infrastructure/database/database-errors.js";
 import type { CallsTable, Database } from "../../infrastructure/database/database.types.js";
 import { fromRowVersion, isGuid } from "../../infrastructure/database/query-helpers.js";
 import { pageOffset, type PageResult } from "../../utils/pagination.js";
+import { HANDOFF_REASONS, type HandoffReason } from "../conversation/receptionist/call-session.js";
 import { ACTIVE_CALL_STATUSES, applyStatusUpdate, CALL_STATUSES, ENDED_CALL_STATUSES, type CallStatus, type StatusUpdate } from "./call-state.js";
 import {
   CALLER_MATCHES,
   type CallDirection,
   type CallEntity,
   type CallerMatch,
+  type CallHandoff,
   type CallListQuery,
   type CallRepository,
   type NewInboundCall,
@@ -45,6 +47,10 @@ function toCall(row: Selectable<CallsTable>): CallEntity {
     streamEndedAt: row.StreamEndedAt?.toISOString() ?? null,
     mediaFrames: row.MediaFrames,
     mediaBytes: Number(row.MediaBytes),
+    handoff:
+      row.HandoffReason === null || row.HandoffAt === null
+        ? null
+        : { reason: oneOf<HandoffReason>(HANDOFF_REASONS, row.HandoffReason, "HandoffReason"), at: row.HandoffAt.toISOString() },
     createdAt: row.CreatedAt.toISOString(),
     updatedAt: row.UpdatedAt.toISOString(),
     version: fromRowVersion(row.RowVersion),
@@ -181,6 +187,21 @@ export class SqlServerCallRepository implements CallRepository {
         .executeTakeFirst(),
     );
     return row === undefined ? undefined : toCall(row);
+  }
+
+  async recordHandoff(id: string, handoff: CallHandoff): Promise<CallEntity | undefined> {
+    if (!isGuid(id)) return undefined;
+    // First reason wins: only a call without a handoff is updated; otherwise it is returned as it is.
+    const row = await runQuery(() =>
+      this.db
+        .updateTable("Calls")
+        .set({ HandoffReason: handoff.reason, HandoffAt: new Date(handoff.at), UpdatedAt: new Date(handoff.at) })
+        .outputAll("inserted")
+        .where("Id", "=", id)
+        .where("HandoffReason", "is", null)
+        .executeTakeFirst(),
+    );
+    return row === undefined ? this.findById(id) : toCall(row);
   }
 
   async findPage(query: CallListQuery): Promise<PageResult<CallEntity>> {

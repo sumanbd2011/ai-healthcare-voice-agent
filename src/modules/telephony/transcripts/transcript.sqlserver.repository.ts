@@ -3,6 +3,7 @@ import { sql, type Kysely, type Selectable } from "kysely";
 import { runQuery } from "../../../infrastructure/database/database-errors.js";
 import type { CallTranscriptSegmentsTable, Database, TranscriptAccessLogTable } from "../../../infrastructure/database/database.types.js";
 import { isGuid, topLimit } from "../../../infrastructure/database/query-helpers.js";
+import { parseAgentTurn } from "./agent-turn.js";
 import {
   TRANSCRIPT_SPEAKERS,
   type NewTranscriptSegment,
@@ -31,6 +32,7 @@ function toSegment(row: Selectable<CallTranscriptSegmentsTable>): TranscriptSegm
     // REAL is single precision: 0.95 comes back as 0.949999988.
     confidence: row.Confidence === null ? null : Math.round(row.Confidence * 1000) / 1000,
     redactions: row.Redactions,
+    agentTurn: parseAgentTurn(row.AgentTurn),
     createdAt: row.CreatedAt.toISOString(),
   };
 }
@@ -80,6 +82,7 @@ export class SqlServerTranscriptRepository implements TranscriptRepository {
             EndMs: input.endMs,
             Confidence: input.confidence,
             Redactions: input.redactions,
+            AgentTurn: input.agentTurn === undefined || input.agentTurn === null ? null : JSON.stringify(input.agentTurn),
             CreatedAt: new Date(input.createdAt),
           })
           .outputAll("inserted")

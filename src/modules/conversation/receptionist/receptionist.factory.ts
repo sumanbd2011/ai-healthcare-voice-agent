@@ -37,7 +37,7 @@ export function createReceptionistToolDeps(
 }
 
 export interface CreateCallAgentOptions {
-  config: Pick<AppConfig, "clinic" | "agent">;
+  config: { clinic: Pick<ClinicConfig, "timeZone">; agent: Pick<AgentConfig, "clinicName" | "llm" | "limits"> };
   provider: LlmProvider;
   tools: ReceptionistToolDeps;
   call: { id: string; fromNumber: string | null };

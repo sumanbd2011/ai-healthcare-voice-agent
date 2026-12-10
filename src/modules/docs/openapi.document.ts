@@ -67,6 +67,7 @@ import {
   revealResponseSchema,
 } from "../patients/patient.schemas.js";
 import { callResponseSchema, listCallsQuerySchema, MAX_CALL_PAGE_SIZE } from "../telephony/call.schemas.js";
+import { agentTurnSchema } from "../telephony/transcripts/agent-turn.js";
 import {
   MAX_TRANSCRIPT_LIMIT,
   transcriptInterimSchema,
@@ -125,6 +126,7 @@ const componentSchemas = [
   livenessStatusSchema,
   readinessStatusSchema,
   callResponseSchema,
+  agentTurnSchema,
   transcriptSegmentResponseSchema,
   transcriptResponseSchema,
   transcriptInterimSchema,

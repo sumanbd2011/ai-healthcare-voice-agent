@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { nextVersion } from "../../repositories/memory-version.js";
 import { paginateArray, type PageRequest, type PageResult } from "../../utils/pagination.js";
+import type { HandoffReason } from "../conversation/receptionist/call-session.js";
 import type { PatientRepository } from "../patients/patient.repository.js";
 import { applyStatusUpdate, isActiveStatus, type CallStatus, type StatusUpdate } from "./call-state.js";
 import type { TWILIO_DIRECTIONS } from "./twilio.schemas.js";
@@ -31,9 +32,16 @@ export interface CallEntity {
   streamEndedAt: string | null;
   mediaFrames: number;
   mediaBytes: number;
+  /** The voice agent handed the call to staff (step 6.6): the first reason, and when. */
+  handoff: CallHandoff | null;
   createdAt: string;
   updatedAt: string;
   version: string;
+}
+
+export interface CallHandoff {
+  reason: HandoffReason;
+  at: string;
 }
 
 export interface NewInboundCall {
@@ -76,6 +84,7 @@ export interface CallListQuery extends PageRequest {
  * - applyStatus: the state machine in call-state.ts, applied atomically; `changed` = false for late,
  *   duplicate or backwards updates. `undefined` = unknown CallSid.
  * - consumeStreamToken: matches hash + not expired → clears it (single use) and returns the call.
+ * - recordHandoff: the FIRST handoff is kept (a later one returns the call unchanged); `undefined` = unknown id.
  * - Sorted by StartedAt then Id. Deleting a patient keeps their calls (patientId → null).
  */
 export interface CallRepository {
@@ -86,6 +95,7 @@ export interface CallRepository {
   consumeStreamToken(callSid: string, tokenHash: string, now: string): Promise<CallEntity | undefined>;
   recordStreamStart(callSid: string, streamSid: string, at: string): Promise<CallEntity | undefined>;
   recordStreamEnd(callSid: string, end: StreamEnd): Promise<CallEntity | undefined>;
+  recordHandoff(id: string, handoff: CallHandoff): Promise<CallEntity | undefined>;
   findPage(query: CallListQuery): Promise<PageResult<CallEntity>>;
 }
 
@@ -147,6 +157,7 @@ export class InMemoryCallRepository implements CallRepository {
       streamEndedAt: null,
       mediaFrames: 0,
       mediaBytes: 0,
+      handoff: null,
       createdAt: input.startedAt,
       updatedAt: input.startedAt,
       version: nextVersion(),
@@ -206,6 +217,16 @@ export class InMemoryCallRepository implements CallRepository {
     call.mediaFrames = end.mediaFrames;
     call.mediaBytes = end.mediaBytes;
     this.touch(call, end.at);
+    return this.view(call);
+  }
+
+  async recordHandoff(id: string, handoff: CallHandoff): Promise<CallEntity | undefined> {
+    const call = [...this.bySid.values()].find((stored) => stored.id === id.toLowerCase());
+    if (call === undefined) return undefined;
+    if (call.handoff === null) {
+      call.handoff = { ...handoff };
+      this.touch(call, handoff.at);
+    }
     return this.view(call);
   }
 

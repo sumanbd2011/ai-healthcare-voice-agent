@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { RequestSchemas } from "../../middleware/validate-request.middleware.js";
 import { paginationQueryShape, SORT_ORDERS, uuidParamsSchema } from "../../utils/common-schemas.js";
 import { instantSchema } from "../availability/availability.schemas.js";
+import { HANDOFF_REASONS } from "../conversation/receptionist/call-session.js";
 import { CALL_STATUSES } from "./call-state.js";
 import { CALLER_MATCHES } from "./call.repository.js";
 import { TWILIO_DIRECTIONS } from "./twilio.schemas.js";
@@ -47,6 +48,10 @@ export const callResponseSchema = z
       mediaFrames: z.number().int().describe("Audio frames received (20 ms each)"),
       audioSeconds: z.number().describe("Caller audio received, from the μ-law byte count (8000 bytes per second)"),
     }),
+    handoff: z
+      .object({ reason: z.enum(HANDOFF_REASONS), at: z.iso.datetime() })
+      .nullable()
+      .describe("The voice agent handed the call to staff (first reason, when); null = not handed off"),
     updatedAt: z.iso.datetime(),
   })
   .meta({ id: "CallResponse" });

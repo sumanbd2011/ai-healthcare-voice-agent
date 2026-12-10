@@ -61,7 +61,7 @@ export function describeCallRepositoryContract(name: string, options: CallReposi
       assert.equal(call.fromNumber, "+15555550123");
       assert.equal(call.status, "ringing");
       assert.deepEqual([call.startedAt, call.answeredAt, call.endedAt, call.durationSeconds], [T0, null, null, null]);
-      assert.deepEqual([call.streamSid, call.mediaFrames, call.mediaBytes], [null, 0, 0]);
+      assert.deepEqual([call.streamSid, call.mediaFrames, call.mediaBytes, call.handoff], [null, 0, 0, null]);
       assert.deepEqual(await calls.findById(call.id.toUpperCase()), call);
       assert.deepEqual(await calls.findByCallSid(input.callSid), call);
       assert.equal(await calls.findByCallSid(input.callSid.toUpperCase()), undefined, "SIDs are case-sensitive");
@@ -201,6 +201,32 @@ export function describeCallRepositoryContract(name: string, options: CallReposi
       const pages = [];
       for (let page = 1; page <= 3; page += 1) pages.push(...(await calls.findPage({ page, pageSize: 2, sortOrder: "desc" })).items.map((c) => c.id));
       assert.deepEqual(pages, all.items.map((call) => call.id));
+    });
+
+    it("recordHandoff: the first handoff is kept (new version, in findById and findPage); later ones change nothing; unknown id → undefined", async () => {
+      const { calls } = await options.create();
+      const { call } = await calls.upsertInbound(inbound({ status: "in-progress" }));
+      const first = await calls.recordHandoff(call.id.toUpperCase(), { reason: "emergency", at: at(30) });
+      assert.deepEqual(first?.handoff, { reason: "emergency", at: at(30) });
+      assert.notEqual(first?.version, call.version);
+      const second = await calls.recordHandoff(call.id, { reason: "caller-request", at: at(60) });
+      assert.deepEqual(second?.handoff, { reason: "emergency", at: at(30) });
+      assert.equal(second?.version, first?.version);
+      assert.deepEqual((await calls.findById(call.id))?.handoff, { reason: "emergency", at: at(30) });
+      const page = await calls.findPage({ page: 1, pageSize: 10, sortOrder: "desc" });
+      assert.deepEqual(page.items.find((c) => c.id === call.id)?.handoff, { reason: "emergency", at: at(30) });
+      assert.equal(await calls.recordHandoff(UNKNOWN_ID, { reason: "emergency", at: at(30) }), undefined);
+      assert.equal(await calls.recordHandoff("not-a-guid", { reason: "emergency", at: at(30) }), undefined);
+    });
+
+    it("races: 10 parallel handoffs → exactly one reason is kept, and every answer shows it", async () => {
+      const { calls } = await options.create();
+      const { call } = await calls.upsertInbound(inbound({ status: "in-progress" }));
+      const reasons = ["emergency", "caller-request", "cannot-help", "verification-failed", "limit-reached"] as const;
+      const results = await Promise.all(Array.from({ length: 10 }, (_, i) => calls.recordHandoff(call.id, { reason: reasons[i % reasons.length] ?? "emergency", at: at(i) })));
+      const kept = (await calls.findById(call.id))?.handoff;
+      assert.ok(kept !== null && kept !== undefined);
+      for (const result of results) assert.deepEqual(result?.handoff, kept);
     });
 
     it("deleting the caller's patient keeps the call, without the link (ON DELETE SET NULL)", async () => {

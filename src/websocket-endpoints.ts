@@ -6,6 +6,8 @@ import type { AppDependencies } from "./dependencies.js";
 import { ERROR_CODES } from "./constants/error-codes.js";
 import type { AppConfig } from "./interfaces/app-config.interface.js";
 import { createPublicHostPolicy, PUBLIC_UPGRADE_PATHS } from "./middleware/public-host-guard.middleware.js";
+import { CallAgents } from "./modules/conversation/receptionist/call-agents.js";
+import { createReceptionistToolDeps } from "./modules/conversation/receptionist/receptionist.factory.js";
 import type { MessageRouter } from "./modules/realtime/message-router.js";
 import { createRealtimeServer, type RealtimeServer, rejectUpgrade } from "./modules/realtime/realtime.server.js";
 import { createCallService } from "./modules/telephony/call-service.factory.js";
@@ -26,6 +28,8 @@ export interface WebSocketEndpoints {
   readonly twilioMedia: TwilioMediaServer | null;
   /** The dashboard's local voice test; null in production (the path then answers 404). */
   readonly voiceTestMedia: TwilioMediaServer | null;
+  /** The voice agent on calls in text mode (AGENT_ON_CALLS, step 6.6); null when off or without STT/LLM. */
+  readonly callAgents: CallAgents | null;
   readonly handleUpgrade: UpgradeHandler;
   attach(server: Server): void;
   /** Closes every WebSocket (1001), waiting for Media Streams to record their call's end. */
@@ -50,18 +54,36 @@ export function createWebSocketEndpoints(
   // Who consumes a call's audio: speech-to-text (STT_PROVIDER) and, until the voice agent exists,
   // the development echo (DEV_MEDIA_ECHO). Tests may replace the whole set with media.handlerFactory.
   const consumers: MediaStreamHandlerFactory[] = [];
+  // The receptionist hears what speech-to-text hears: it needs both providers (step 6.6, text mode).
+  const callAgents =
+    appConfig.agent.onCalls && deps.sttProvider !== null && deps.llmProvider !== null
+      ? new CallAgents({
+          config: appConfig,
+          provider: deps.llmProvider,
+          tools: createReceptionistToolDeps(appConfig, deps),
+          calls: deps.callRepository,
+          transcripts: deps.transcriptService,
+          onCallChanged: deps.callEvents,
+        })
+      : null;
   if (deps.sttProvider !== null) {
     const transcripts = deps.transcriptService;
     consumers.push(
       createSttHandlerFactory({
         provider: deps.sttProvider,
         language: appConfig.speech.stt.language,
-        // Finals are stored (redacted) and broadcast; interims are broadcast only (step 5.4).
+        onStarted: (callId) => callAgents?.start(callId),
+        // Finals are stored (redacted) and broadcast; interims are broadcast only (step 5.4). The agent answers finals.
         onEvent: (callId, event) => {
           transcripts.handleSttEvent(callId, event);
+          callAgents?.hear(callId, event);
         },
-        // The call's last sentence is stored before its end is recorded and broadcast.
-        onFinished: (callId) => transcripts.settle(callId),
+        // The agent stops, then the call's last sentences (the caller's and the agent's) are stored
+        // before its end is recorded and broadcast.
+        onFinished: async (callId) => {
+          await callAgents?.finish(callId);
+          await transcripts.settle(callId);
+        },
       }),
     );
   }
@@ -101,6 +123,7 @@ export function createWebSocketEndpoints(
     realtime,
     twilioMedia,
     voiceTestMedia,
+    callAgents,
     handleUpgrade,
     attach(server) {
       server.on("upgrade", handleUpgrade);

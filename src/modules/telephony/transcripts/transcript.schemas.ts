@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { RequestSchemas } from "../../../middleware/validate-request.middleware.js";
 import { uuidParamsSchema } from "../../../utils/common-schemas.js";
+import { agentTurnSchema } from "./agent-turn.js";
 import { TRANSCRIPT_SPEAKERS, type TranscriptSegmentEntity } from "./transcript.repository.js";
 
 /** Single source of truth for transcript DTOs: validation, DTO types and the OpenAPI document. */
@@ -35,6 +36,7 @@ export const transcriptSegmentResponseSchema = z
     endMs: z.int(),
     confidence: z.number().nullable().describe("0–1, when the speech-to-text provider reports one"),
     redactions: z.int().describe("Items redaction replaced in this segment"),
+    agentTurn: agentTurnSchema.nullable().describe("Agent segments: how the reply came about (no PHI); null for the caller"),
     createdAt: z.iso.datetime(),
   })
   .meta({ id: "TranscriptSegmentResponse" });
@@ -77,6 +79,7 @@ export function toTranscriptSegmentResponse(segment: TranscriptSegmentEntity): T
     endMs: segment.endMs,
     confidence: segment.confidence,
     redactions: segment.redactions,
+    agentTurn: segment.agentTurn === null ? null : structuredClone(segment.agentTurn),
     createdAt: segment.createdAt,
   };
 }
