@@ -315,8 +315,8 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 
 ## Phase 6: LLM conversation
 
-- [ ] **6.0 Decision D10:** the models: local = the Ollama model installed at 5.6; paid = chosen in Phase 9 by measuring latency and price.
-- [ ] **6.1 LLM interface + simulated LLM** (`LLM_PROVIDER=simulated`):
+- [x] **6.0 Decision D10:** the models: local = the Ollama model installed at 5.6; paid = chosen in Phase 9 by measuring latency and price. (done: confirmed with 6.1: local `qwen3:4b-instruct`, installed and measured at 5.6; paid → 9.4)
+- [x] **6.1 LLM interface + simulated LLM** (`LLM_PROVIDER=simulated`) (done: `docs/phase-06/step-6.1.md`; streamed events contract + `LlmError` codes, deterministic simulated model (fake-time pieces, length cut, abort/timeout), Zod tool registry (errors without values), history trimmed in whole exchanges, turn engine (ordered tool rounds, tool-round limit, turn timeout, fixed fallback line, counts-only log), prompt `receptionist-v1` with a pinned hash, `npm run llm:chat`):
   - scripted replies and tool calls;
   - conversation state;
   - a versioned receptionist system prompt.
@@ -414,7 +414,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
 | D7 | Time/zone library | **Resolved (2.5):** built-in `Temporal` (Node 26 ships it); no Luxon | DST-correct, no hand-written date math | 2.5 |
 | D8 | Where step docs live | In the repo that owns the code; ROADMAP and USER-ACTIONS stay here | Docs version together with their code | 3.1 |
 | D9 | Call languages | **Decided (2026-12-08): English now.** Every STT/LLM/TTS provider takes a language setting (BCP 47, e.g. `en`, later `bn`) and declares which languages it supports, so Bangla can be added per provider later | Provider support for Bangla varies | 5.2 |
-| D10 | LLM model | **Local (now):** the small tool-calling Ollama model installed at 5.6 (default `qwen3:4b-instruct`: Qwen3-4B-Instruct-2507, non-thinking, Apache 2.0, best small model on BFCL V4). **Paid (Phase 9.4):** chosen by measuring latency and price | Free now; models and prices change fast | 5.6 / 9.4 |
+| D10 | LLM model | **Local (now):** the small tool-calling Ollama model installed at 5.6 (default `qwen3:4b-instruct`: Qwen3-4B-Instruct-2507, non-thinking, Apache 2.0, best small model on BFCL V4). **Paid (Phase 9.4):** chosen by measuring latency and price. **Confirmed at 6.0** (local model installed + measured at 5.6) | Free now; models and prices change fast | 5.6 / 9.4 |
 | D11 | Audio recording | **Applied (5.4, default kept):** no call audio stored; final transcript segments stored redacted (`TRANSCRIPT_REDACTION`, default `standard`) and deleted after `TRANSCRIPT_RETENTION_DAYS` (default 30) | Less PHI kept, less risk | 5.4 |
 | D12 | Hosting | Azure Container Apps + Static Web Apps + Azure SQL + Redis | You use Azure; Container Apps supports WebSockets | 8.0 |
 | D13 | Identity provider | Microsoft Entra ID | Fits Azure; managed identities; MFA | 8.0 |

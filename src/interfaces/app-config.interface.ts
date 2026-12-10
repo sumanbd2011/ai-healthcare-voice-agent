@@ -1,4 +1,5 @@
 import type { AuthMode, Environment, LogLevel } from "../constants/app.js";
+import type { LlmProviderName } from "../modules/conversation/llm/llm.constants.js";
 import type { SttProviderName } from "../modules/speech/stt/stt.constants.js";
 
 export interface ServerConfig {
@@ -168,6 +169,27 @@ export interface SpeechConfig {
   readonly transcripts: TranscriptConfig;
 }
 
+/** The conversation model (Phase 6). */
+export interface LlmConfig {
+  /** LLM_PROVIDER: none | simulated (Ollama in 6.4, OpenAI in 6.5). */
+  readonly provider: LlmProviderName;
+  /** LLM_LANGUAGE (BCP 47, default en): one the provider supports (D9). */
+  readonly language: string;
+  /** LLM_MAX_OUTPUT_TOKENS (default 256): per model request. Spoken replies are one or two sentences. */
+  readonly maxOutputTokens: number;
+  /** LLM_MAX_TOOL_ROUNDS (default 4): tool rounds per turn before the fallback reply. */
+  readonly maxToolRounds: number;
+  /** LLM_TURN_TIMEOUT_MS (default 20000): one whole turn, every model request and tool call included. */
+  readonly turnTimeoutMs: number;
+}
+
+/** The voice agent (Phase 6 on). */
+export interface AgentConfig {
+  /** CLINIC_NAME (default "the clinic"): how the receptionist names the clinic. */
+  readonly clinicName: string;
+  readonly llm: LlmConfig;
+}
+
 export interface AppConfig {
   readonly appName: string;
   readonly env: Environment;
@@ -183,5 +205,6 @@ export interface AppConfig {
   readonly clinic: ClinicConfig;
   readonly telephony: TelephonyConfig;
   readonly speech: SpeechConfig;
+  readonly agent: AgentConfig;
   readonly database: DatabaseConfig;
 }

@@ -33,6 +33,8 @@ import { SqlServerRealtimeTicketStore } from "./modules/realtime/realtime-ticket
 import { InMemoryRealtimeTicketStore, type RealtimeTicketStore } from "./modules/realtime/realtime-ticket.store.js";
 import { createLocalSttHealthCheck } from "./modules/speech/stt/local/whisper-client.js";
 import { createSttProvider } from "./modules/speech/stt/stt-provider.factory.js";
+import { createLlmProvider } from "./modules/conversation/llm/llm-provider.factory.js";
+import type { LlmProvider } from "./modules/conversation/llm/llm.types.js";
 import { transcriptChannel } from "./modules/realtime/channel-authorization.js";
 import { InMemoryTranscriptRepository, type TranscriptRepository } from "./modules/telephony/transcripts/transcript.repository.js";
 import { SqlServerTranscriptRepository } from "./modules/telephony/transcripts/transcript.sqlserver.repository.js";
@@ -72,6 +74,8 @@ export interface AppDependencies {
   readonly callEvents: CallChangeListener;
   /** Speech-to-text for every call's audio (STT_PROVIDER); null = none. */
   readonly sttProvider: SttProvider | null;
+  /** The conversation model (LLM_PROVIDER); null = none. Attached to calls once tools and guardrails exist (6.2–6.3). */
+  readonly llmProvider: LlmProvider | null;
   /** Final transcript segments per call (PHI, redacted, TRANSCRIPT_RETENTION_DAYS) + the read audit. */
   readonly transcriptRepository: TranscriptRepository;
   /** Stores finals / broadcasts interims from STT; audited reads (GET /calls/:id/transcript). */
@@ -160,6 +164,7 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
     callRepository,
     callEvents: overrides.callEvents ?? createCallEventBroadcaster(connectionManager),
     sttProvider: overrides.sttProvider === undefined ? createSttProvider(appConfig.speech) : overrides.sttProvider,
+    llmProvider: overrides.llmProvider === undefined ? createLlmProvider(appConfig.agent.llm) : overrides.llmProvider,
     transcriptRepository,
     transcriptService:
       overrides.transcriptService ??

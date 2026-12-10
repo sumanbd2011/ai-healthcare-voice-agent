@@ -11,6 +11,7 @@ import {
   type Environment,
 } from "../constants/app.js";
 import type {
+  AgentConfig,
   AppConfig,
   DatabaseConfig,
   DeepgramConfig,
@@ -20,6 +21,7 @@ import type {
   SttConfig,
   TelephonyConfig,
 } from "../interfaces/app-config.interface.js";
+import { LLM_PROVIDER_LANGUAGES, LLM_PROVIDERS } from "../modules/conversation/llm/llm.constants.js";
 import { DEEPGRAM_DEFAULT_LISTEN_URL, LANGUAGE_TAG_PATTERN, LOCAL_STT_DEFAULT_URL, STT_PROVIDER_LANGUAGES, STT_PROVIDERS } from "../modules/speech/stt/stt.constants.js";
 import { TRANSCRIPT_REDACTION_MODES } from "../modules/telephony/transcripts/transcript-redaction.js";
 import { EnvReader, type EnvSource } from "./env-reader.js";
@@ -103,6 +105,7 @@ export function loadConfig(source: EnvSource = process.env): AppConfig {
     clinic: Object.freeze({ timeZone: loadClinicTimeZone(env) }),
     telephony: loadTelephonyConfig(env, nodeEnv, port),
     speech: loadSpeechConfig(env, isProduction),
+    agent: loadAgentConfig(env, isProduction),
     database: loadDatabaseConfig(env, nodeEnv),
   };
 
@@ -224,6 +227,37 @@ function loadSpeechConfig(env: EnvReader, isProduction: boolean): SpeechConfig {
     transcripts: Object.freeze({
       redaction: env.oneOf("TRANSCRIPT_REDACTION", TRANSCRIPT_REDACTION_MODES, "standard"),
       retentionDays: env.integer("TRANSCRIPT_RETENTION_DAYS", { defaultValue: 30, min: 1, max: 3650 }),
+    }),
+  });
+}
+
+/** Letters (any script), digits, spaces and . , ' & ( ) - : it is read aloud and goes into the prompt. */
+const CLINIC_NAME_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} .,'&()-]{0,79}$/u;
+
+/**
+ * The voice agent (Phase 6): the clinic's name and the conversation model. LLM_LANGUAGE must be
+ * one the provider lists (decision D9, as for STT).
+ */
+function loadAgentConfig(env: EnvReader, isProduction: boolean): AgentConfig {
+  const clinicName = env.string("CLINIC_NAME", "the clinic").trim();
+  if (!CLINIC_NAME_PATTERN.test(clinicName)) {
+    env.addIssue("CLINIC_NAME must be 1–80 characters: letters, digits, spaces and . , ' & ( ) -");
+  }
+  const provider = env.oneOf("LLM_PROVIDER", LLM_PROVIDERS, isProduction ? "none" : "simulated");
+  const language = env.string("LLM_LANGUAGE", "en");
+  if (!LANGUAGE_TAG_PATTERN.test(language)) {
+    env.addIssue('LLM_LANGUAGE must be a BCP 47 language tag such as "en" or "bn"');
+  } else if (provider !== "none" && !LLM_PROVIDER_LANGUAGES[provider].includes(language)) {
+    env.addIssue(`LLM_LANGUAGE "${language}" is not supported by LLM_PROVIDER=${provider} (supported: ${LLM_PROVIDER_LANGUAGES[provider].join(", ")})`);
+  }
+  return Object.freeze({
+    clinicName,
+    llm: Object.freeze({
+      provider,
+      language,
+      maxOutputTokens: env.integer("LLM_MAX_OUTPUT_TOKENS", { defaultValue: 256, min: 32, max: 4096 }),
+      maxToolRounds: env.integer("LLM_MAX_TOOL_ROUNDS", { defaultValue: 4, min: 1, max: 10 }),
+      turnTimeoutMs: env.integer("LLM_TURN_TIMEOUT_MS", { defaultValue: 20_000, min: 2_000, max: 120_000 }),
     }),
   });
 }
@@ -362,6 +396,9 @@ function applyProductionChecks(env: EnvReader, appConfig: AppConfig): void {
   if (appConfig.speech.stt.provider === "simulated") {
     env.addIssue("STT_PROVIDER=simulated is for development and tests; production needs a real provider or none");
   }
+  if (appConfig.agent.llm.provider === "simulated") {
+    env.addIssue("LLM_PROVIDER=simulated is for development and tests; production needs a real provider or none");
+  }
   if (appConfig.telephony.devMediaEcho) {
     env.addIssue("DEV_MEDIA_ECHO is a development test tool and must not be true in production");
   }
@@ -438,6 +475,14 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
               maxUtteranceMs: appConfig.speech.local.maxUtteranceMs,
             },
           }),
+    },
+    agent: {
+      clinicName: appConfig.agent.clinicName,
+      llmProvider: appConfig.agent.llm.provider,
+      llmLanguage: appConfig.agent.llm.language,
+      maxOutputTokens: appConfig.agent.llm.maxOutputTokens,
+      maxToolRounds: appConfig.agent.llm.maxToolRounds,
+      turnTimeoutMs: appConfig.agent.llm.turnTimeoutMs,
     },
     database: getLoggableDatabaseConfig(appConfig.database),
   };

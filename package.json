@@ -22,7 +22,8 @@
     "db:status:test": "tsx src/infrastructure/database/migrate.cli.ts status --test",
     "db:seed": "tsx src/infrastructure/database/seed.cli.ts",
     "simulate:call": "tsx src/modules/telephony/simulator/simulate-call.cli.ts",
-    "stt:check": "tsx src/modules/speech/stt/stt-check.cli.ts"
+    "stt:check": "tsx src/modules/speech/stt/stt-check.cli.ts",
+    "llm:chat": "tsx src/modules/conversation/llm-chat.cli.ts"
   },
   "keywords": [],
   "author": "",
