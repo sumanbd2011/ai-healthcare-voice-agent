@@ -10,8 +10,17 @@ import {
   LOG_LEVELS,
   type Environment,
 } from "../constants/app.js";
-import type { AppConfig, DatabaseConfig, DeepgramConfig, SpeechConfig, SqlServerConfig, SttConfig, TelephonyConfig } from "../interfaces/app-config.interface.js";
-import { DEEPGRAM_DEFAULT_LISTEN_URL, LANGUAGE_TAG_PATTERN, STT_PROVIDER_LANGUAGES, STT_PROVIDERS } from "../modules/speech/stt/stt.constants.js";
+import type {
+  AppConfig,
+  DatabaseConfig,
+  DeepgramConfig,
+  LocalSttConfig,
+  SpeechConfig,
+  SqlServerConfig,
+  SttConfig,
+  TelephonyConfig,
+} from "../interfaces/app-config.interface.js";
+import { DEEPGRAM_DEFAULT_LISTEN_URL, LANGUAGE_TAG_PATTERN, LOCAL_STT_DEFAULT_URL, STT_PROVIDER_LANGUAGES, STT_PROVIDERS } from "../modules/speech/stt/stt.constants.js";
 import { TRANSCRIPT_REDACTION_MODES } from "../modules/telephony/transcripts/transcript-redaction.js";
 import { EnvReader, type EnvSource } from "./env-reader.js";
 
@@ -210,6 +219,7 @@ function loadSpeechConfig(env: EnvReader, isProduction: boolean): SpeechConfig {
   return Object.freeze({
     stt,
     deepgram: stt.provider === "deepgram" ? loadDeepgramConfig(env, isProduction) : null,
+    local: stt.provider === "local" ? loadLocalSttConfig(env) : null,
     // Decision D11: transcripts are kept (redacted), call audio never; 30 days unless you choose otherwise.
     transcripts: Object.freeze({
       redaction: env.oneOf("TRANSCRIPT_REDACTION", TRANSCRIPT_REDACTION_MODES, "standard"),
@@ -243,6 +253,32 @@ function loadDeepgramConfig(env: EnvReader, isProduction: boolean): DeepgramConf
     listenUrl,
     endpointingMs: env.integer("DEEPGRAM_ENDPOINTING_MS", { defaultValue: 300, min: 10, max: 5000 }),
     utteranceEndMs: env.integer("DEEPGRAM_UTTERANCE_END_MS", { defaultValue: 1000, min: 1000, max: 5000 }),
+  });
+}
+
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/**
+ * STT_PROVIDER=local: the whisper-server URL and the utterance timings. Call audio is PHI, so it may
+ * travel over plain http only to this machine (a loopback host); any other host needs https.
+ */
+function loadLocalSttConfig(env: EnvReader): LocalSttConfig {
+  const url = env.string("LOCAL_STT_URL", LOCAL_STT_DEFAULT_URL);
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(url);
+  } catch {
+    parsed = null;
+  }
+  const staysPrivate = parsed !== null && (parsed.protocol === "https:" || (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.hostname)));
+  if (parsed === null || !staysPrivate || parsed.search !== "" || parsed.username !== "" || parsed.password !== "") {
+    env.addIssue("LOCAL_STT_URL must be an https:// URL, or http:// to a loopback host (127.0.0.1, localhost, [::1]), without a query string or credentials");
+  }
+  return Object.freeze({
+    url,
+    timeoutMs: env.integer("LOCAL_STT_TIMEOUT_MS", { defaultValue: 15_000, min: 1000, max: 120_000 }),
+    endpointingMs: env.integer("LOCAL_STT_ENDPOINTING_MS", { defaultValue: 500, min: 200, max: 3000 }),
+    maxUtteranceMs: env.integer("LOCAL_STT_MAX_UTTERANCE_MS", { defaultValue: 10_000, min: 2000, max: 30_000 }),
   });
 }
 
@@ -393,6 +429,15 @@ export function getLoggableConfig(appConfig: AppConfig = config): Record<string,
       ...(appConfig.speech.deepgram === null
         ? {}
         : { deepgram: { model: appConfig.speech.deepgram.model, host: new URL(appConfig.speech.deepgram.listenUrl).host } }),
+      ...(appConfig.speech.local === null
+        ? {}
+        : {
+            local: {
+              host: new URL(appConfig.speech.local.url).host,
+              endpointingMs: appConfig.speech.local.endpointingMs,
+              maxUtteranceMs: appConfig.speech.local.maxUtteranceMs,
+            },
+          }),
     },
     database: getLoggableDatabaseConfig(appConfig.database),
   };

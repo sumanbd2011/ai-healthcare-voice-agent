@@ -310,7 +310,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - STT: **faster-whisper or whisper.cpp**, `base` or `small` in **int8**: compared on accuracy for 8 kHz phone audio, CPU latency and Windows setup effort, then one is picked. **VAD** cuts utterances (local Whisper is not natively streaming).
   - TTS: **Piper** with one English voice.
   - Each download with its size, disk space, RAM/CPU expectations and exact Windows install commands.
-- [ ] **5.7 Local STT adapter** (`STT_PROVIDER=local`) behind the same interface; measured latency (honest numbers on this machine) next to the simulated and (later) Deepgram figures. Then the Phase 5 close.
+- [x] **5.7 Local STT adapter** (`STT_PROVIDER=local`) behind the same interface; measured latency (honest numbers on this machine) next to the simulated and (later) Deepgram figures. Then the Phase 5 close. (done: `docs/phase-05/step-5.7.md`; whisper-server base.en with a 10 s window, our energy VAD cuts utterances; finals 1.8–2.0 s after speech ends on telephone audio, endpointing included; small.en 3× slower and not more accurate)
 
 ## Phase 6: LLM conversation
 

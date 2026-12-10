@@ -4,6 +4,7 @@ import { after, before, describe, it } from "node:test";
 
 import { captureOutput } from "../helpers/capture-output.js";
 import { startFakeDeepgram } from "../helpers/fake-deepgram.js";
+import { startFakeWhisper, whisperAnswer } from "../helpers/fake-whisper.js";
 import { request } from "../helpers/http.js";
 import { PRODUCTION_ENV } from "../helpers/production-env.js";
 import { asUser, startRealtimeTestServer, type RealtimeTestServer } from "../helpers/realtime-server.js";
@@ -16,7 +17,7 @@ const { TwilioWebhookSimulator, fakeSid } = await import("../../src/modules/tele
 const { TwilioMediaSimulator } = await import("../../src/modules/telephony/simulator/twilio-media-simulator.js");
 const { readConnectStream } = await import("../../src/modules/telephony/simulator/twiml-reader.js");
 const { CALLER_AUDIO_FIXTURE } = await import("../../src/modules/telephony/simulator/synthetic-audio.js");
-const { readTelephoneWav } = await import("../../src/modules/telephony/audio/wav.js");
+const { parseWav, readTelephoneWav } = await import("../../src/modules/telephony/audio/wav.js");
 type SttEvent = import("../../src/modules/speech/stt/stt.types.js").SttEvent;
 type SttProvider = import("../../src/modules/speech/stt/stt.types.js").SttProvider;
 
@@ -70,6 +71,35 @@ describe("STT configuration (STT_PROVIDER, STT_LANGUAGE)", () => {
     assert.deepEqual(issues(production), []);
     assert.ok(issues({ ...production, DEEPGRAM_LISTEN_URL: "ws://127.0.0.1:9/v1/listen" }).some((issue) => issue.includes("DEEPGRAM_LISTEN_URL")));
     assert.equal(createDependencies(loaded).sttProvider?.name, "deepgram");
+  });
+
+  it("STT_PROVIDER=local: whisper-server URL (http only to loopback: call audio is PHI), timings, loggable host; allowed in production", () => {
+    const local = { NODE_ENV: "development", STT_PROVIDER: "local" };
+    const loaded = loadConfig(local);
+    assert.deepEqual(loaded.speech.local, { url: "http://127.0.0.1:8178/inference", timeoutMs: 15_000, endpointingMs: 500, maxUtteranceMs: 10_000 });
+    assert.equal(loadConfig({ NODE_ENV: "development" }).speech.local, null);
+    const loggable = getLoggableConfig(loaded)["speech"] as Record<string, unknown>;
+    assert.deepEqual(loggable["local"], { host: "127.0.0.1:8178", endpointingMs: 500, maxUtteranceMs: 10_000 });
+
+    for (const url of ["http://localhost:9000/inference", "http://[::1]:8178/inference", "https://stt.internal.example/inference"]) {
+      assert.deepEqual(issues({ ...local, LOCAL_STT_URL: url }), [], url);
+    }
+    for (const url of ["http://10.0.0.5:8178/inference", "http://stt.example/inference", "ftp://127.0.0.1/x", "http://127.0.0.1:8178/inference?x=1", "http://user:pw@127.0.0.1:8178/inference", "not a url"]) {
+      assert.ok(issues({ ...local, LOCAL_STT_URL: url }).some((issue) => issue.includes("LOCAL_STT_URL")), url);
+    }
+    assert.ok(issues({ ...local, LOCAL_STT_ENDPOINTING_MS: "100" }).some((issue) => issue.includes("LOCAL_STT_ENDPOINTING_MS")));
+    assert.ok(issues({ ...local, LOCAL_STT_MAX_UTTERANCE_MS: "60000" }).some((issue) => issue.includes("LOCAL_STT_MAX_UTTERANCE_MS")));
+    assert.ok(issues({ ...local, LOCAL_STT_TIMEOUT_MS: "500" }).some((issue) => issue.includes("LOCAL_STT_TIMEOUT_MS")));
+    assert.ok(issues({ ...local, STT_LANGUAGE: "bn" }).some((issue) => issue.includes('"bn" is not supported by STT_PROVIDER=local')));
+    assert.deepEqual(issues({ ...PRODUCTION_ENV, STT_PROVIDER: "local" }), []);
+
+    const deps = createDependencies(loaded);
+    assert.equal(deps.sttProvider?.name, "local");
+    assert.deepEqual(
+      deps.healthChecks.map((check) => check.name),
+      ["speech-to-text"],
+    );
+    assert.deepEqual(createDependencies(loadConfig({ NODE_ENV: "development" })).healthChecks, []);
   });
 
   it("STT_LANGUAGE is a BCP 47 tag the provider supports (D9: English now)", () => {
@@ -253,6 +283,77 @@ describe("STT_PROVIDER=deepgram on a call (fake Deepgram server, no account)", (
     } finally {
       await server?.close();
       await deepgram.close();
+    }
+  });
+});
+
+describe("STT_PROVIDER=local on a call (fake whisper-server)", () => {
+  it("each utterance of the call goes to whisper as a 16 kHz WAV; the final is stored and readable; /health/ready follows the server; no text in the logs", async () => {
+    const whisper = await startFakeWhisper();
+    let server: RealtimeTestServer | undefined;
+    try {
+      const output = await captureOutput(async (captured) => {
+        server = await startRealtimeTestServer({
+          env: {
+            TWILIO_ACCOUNT_SID: ACCOUNT_SID,
+            TWILIO_AUTH_TOKEN: AUTH_TOKEN,
+            PUBLIC_BASE_URL,
+            DEV_MEDIA_ECHO: "false",
+            STT_PROVIDER: "local",
+            LOCAL_STT_URL: whisper.url,
+            LOG_LEVEL: "debug",
+          },
+        });
+        assert.equal(server.deps.sttProvider?.name, "local");
+        const ready = await request(`${server.api}/health/ready`);
+        assert.equal(ready.status, 200);
+        assert.equal(ready.body.data.checks["speech-to-text"].status, "up");
+
+        whisper.reply(whisperAnswer("Fixture words for the local test.", 0.8));
+        const hooks = new TwilioWebhookSimulator({ targetBaseUrl: server.origin, publicBaseUrl: PUBLIC_BASE_URL, accountSid: ACCOUNT_SID, authToken: AUTH_TOKEN });
+        const call = { callSid: fakeSid("CA"), from: "+15555550164", to: "+15555550100" };
+        const stream = readConnectStream((await hooks.incomingCall(call, "/api/v1/telephony/twilio/voice")).body);
+        assert.ok(stream !== null);
+        const sim = await TwilioMediaSimulator.connect({
+          targetUrl: server.mediaUrl,
+          streamUrl: stream.url,
+          accountSid: ACCOUNT_SID,
+          authToken: AUTH_TOKEN,
+          callSid: call.callSid,
+          customParameters: stream.parameters,
+        });
+        await sim.run(audio);
+        await waitFor(() => captured().includes("Speech-to-text finished"));
+        await server.deps.transcriptService.settle();
+
+        assert.ok(whisper.requests.length >= 1);
+        for (const sent of whisper.requests) {
+          assert.equal(sent.fields["response_format"], "verbose_json");
+          const wav = parseWav(sent.file);
+          assert.deepEqual([wav.format, wav.sampleRate, wav.channels], ["pcm16", 16_000, 1]);
+        }
+        const callId = stream.parameters["callId"] ?? "";
+        const read = await request(`${server.api}/calls/${callId}/transcript`, { headers: asUser("reception-1", "staff") });
+        assert.equal(read.status, 200);
+        const [segment] = read.body.data.items as { sequence: number; speaker: string; text: string; confidence: number }[];
+        assert.deepEqual([segment?.sequence, segment?.speaker, segment?.text], [1, "caller", "Fixture words for the local test."]);
+        assert.ok(Math.abs((segment?.confidence ?? 0) - 0.8) < 1e-6);
+
+        whisper.setHealth(503);
+        const down = await request(`${server.api}/health/ready`);
+        assert.equal(down.status, 503);
+        assert.deepEqual(
+          [down.body.error.details.checks["speech-to-text"].status, down.body.error.details.checks["speech-to-text"].reason],
+          ["down", "HTTP_503"],
+        );
+        await sim.close();
+      });
+      assert.ok(!output.includes("Fixture words"), "transcript text never reaches the logs");
+      const finished = output.split(/\r?\n/).find((line) => line.includes("Speech-to-text finished"));
+      assert.ok(finished?.includes('"provider":"local"') && finished.includes('"finals":1'), finished);
+    } finally {
+      await server?.close();
+      await whisper.close();
     }
   });
 });

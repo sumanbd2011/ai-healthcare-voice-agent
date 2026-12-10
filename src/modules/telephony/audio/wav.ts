@@ -92,3 +92,24 @@ export function buildMulawWav(mulaw: Uint8Array, sampleRate = MULAW_SAMPLE_RATE)
   riff.writeUInt32LE(body.length, 4);
   return Buffer.concat([riff, body]);
 }
+
+/** A 16-bit linear PCM mono WAV file (the canonical 44-byte header), e.g. 16 kHz audio for Whisper. */
+export function buildPcm16Wav(samples: Int16Array, sampleRate: number): Buffer {
+  const dataBytes = samples.length * 2;
+  const file = Buffer.alloc(44 + dataBytes);
+  file.write("RIFF", 0, "ascii");
+  file.writeUInt32LE(36 + dataBytes, 4);
+  file.write("WAVE", 8, "ascii");
+  file.write("fmt ", 12, "ascii");
+  file.writeUInt32LE(16, 16);
+  file.writeUInt16LE(WAVE_FORMAT_PCM, 20);
+  file.writeUInt16LE(1, 22); // channels
+  file.writeUInt32LE(sampleRate, 24);
+  file.writeUInt32LE(sampleRate * 2, 28); // byte rate
+  file.writeUInt16LE(2, 32); // block align
+  file.writeUInt16LE(16, 34); // bits per sample
+  file.write("data", 36, "ascii");
+  file.writeUInt32LE(dataBytes, 40);
+  for (let i = 0; i < samples.length; i += 1) file.writeInt16LE(samples[i] ?? 0, 44 + i * 2);
+  return file;
+}

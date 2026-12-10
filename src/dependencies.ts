@@ -31,6 +31,7 @@ import { SqlServerPatientRepository, SqlServerPhiAccessLogRepository } from "./m
 import { ConnectionManager } from "./modules/realtime/connection-manager.js";
 import { SqlServerRealtimeTicketStore } from "./modules/realtime/realtime-ticket.sqlserver.store.js";
 import { InMemoryRealtimeTicketStore, type RealtimeTicketStore } from "./modules/realtime/realtime-ticket.store.js";
+import { createLocalSttHealthCheck } from "./modules/speech/stt/local/whisper-client.js";
 import { createSttProvider } from "./modules/speech/stt/stt-provider.factory.js";
 import { transcriptChannel } from "./modules/realtime/channel-authorization.js";
 import { InMemoryTranscriptRepository, type TranscriptRepository } from "./modules/telephony/transcripts/transcript.repository.js";
@@ -119,9 +120,14 @@ export function createDependencies(appConfig: AppConfig, overrides: Partial<AppD
       ? new InMemoryTranscriptRepository(callRepository, transcriptOptions)
       : new SqlServerTranscriptRepository(database, transcriptOptions));
 
+  const healthChecks: HealthCheck[] = [];
+  if (database !== null) healthChecks.push(createDatabaseHealthCheck(database));
+  // A voice agent that cannot hear is not ready: the local STT server is a dependency like the database.
+  if (appConfig.speech.local !== null) healthChecks.push(createLocalSttHealthCheck(appConfig.speech.local.url));
+
   return {
     database,
-    healthChecks: overrides.healthChecks ?? (database === null ? [] : [createDatabaseHealthCheck(database)]),
+    healthChecks: overrides.healthChecks ?? healthChecks,
     doctorRepository,
     availabilityRepository:
       overrides.availabilityRepository ??

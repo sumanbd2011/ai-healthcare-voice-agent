@@ -119,7 +119,7 @@ export type DatabaseConfig =
 
 /** Fully validated application configuration. Built once at startup and frozen. */
 export interface SttConfig {
-  /** STT_PROVIDER: "none" (production default) or "simulated" (development/test default; refused in production). */
+  /** STT_PROVIDER: "none" (production default), "simulated" (development/test default; refused in production), "local" or "deepgram". */
   readonly provider: SttProviderName;
   /** STT_LANGUAGE (BCP 47, default "en", decision D9): must be one the provider supports. */
   readonly language: string;
@@ -139,6 +139,18 @@ export interface DeepgramConfig {
   readonly utteranceEndMs: number;
 }
 
+/** Local speech-to-text through whisper.cpp's `whisper-server` (only when STT_PROVIDER=local). */
+export interface LocalSttConfig {
+  /** LOCAL_STT_URL (default http://127.0.0.1:8178/inference): plain http only to a loopback host (call audio is PHI). */
+  readonly url: string;
+  /** LOCAL_STT_TIMEOUT_MS: one utterance's request (default 15000). */
+  readonly timeoutMs: number;
+  /** LOCAL_STT_ENDPOINTING_MS: quiet that ends an utterance (default 500). */
+  readonly endpointingMs: number;
+  /** LOCAL_STT_MAX_UTTERANCE_MS: longer speech is cut into pieces this long (default 10000; keep it within the server's `-ac` window). */
+  readonly maxUtteranceMs: number;
+}
+
 /** Stored call transcripts (decision D11). */
 export interface TranscriptConfig {
   /** TRANSCRIPT_REDACTION: standard (card + ID numbers) or strict (also every 4+ digit run). */
@@ -151,6 +163,8 @@ export interface SpeechConfig {
   readonly stt: SttConfig;
   /** null unless STT_PROVIDER=deepgram. */
   readonly deepgram: DeepgramConfig | null;
+  /** null unless STT_PROVIDER=local. */
+  readonly local: LocalSttConfig | null;
   readonly transcripts: TranscriptConfig;
 }
 
