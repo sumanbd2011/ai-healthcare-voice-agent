@@ -13,8 +13,12 @@ export interface AuthenticatedUser {
   /** Stable user identifier (a JWT `sub` claim in the future). */
   id: string;
   roles: readonly Role[];
-  /** How the identity was established. "mock" must never appear in production. */
-  method: "mock" | "jwt";
+  /**
+   * How the identity was established. "mock" must never appear in production. "system" = a
+   * principal of the service itself (the voice agent acting on one call): never built from a
+   * request, so no auth provider returns it and it never gets a realtime ticket.
+   */
+  method: "mock" | "jwt" | "system";
 }
 
 /**

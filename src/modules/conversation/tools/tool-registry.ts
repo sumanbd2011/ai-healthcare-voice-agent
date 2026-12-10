@@ -9,11 +9,38 @@ export interface ToolContext {
   signal: AbortSignal;
 }
 
-export const TOOL_FAILURES = ["unknown-tool", "invalid-arguments", "failed"] as const;
+/**
+ * unknown-tool / invalid-arguments = the model's mistake; failed = the tool broke (nothing more is
+ * said about why); refused = a business answer the model must act on (slot taken, caller not verified).
+ */
+export const TOOL_FAILURES = ["unknown-tool", "invalid-arguments", "failed", "refused"] as const;
 export type ToolFailure = (typeof TOOL_FAILURES)[number];
 
 /** A tool call's result, as the JSON text the model reads next. */
-export type ToolOutcome = { ok: true; content: string } | { ok: false; failure: ToolFailure; content: string };
+export type ToolOutcome =
+  | { ok: true; content: string }
+  | { ok: false; failure: Exclude<ToolFailure, "refused">; content: string }
+  | { ok: false; failure: "refused"; code: string; content: string };
+
+const REFUSAL_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+
+/**
+ * Thrown by a tool for an expected "no": the model reads `{"error": code, "message": guidance}` and
+ * the turn log records `tool:code`. Both are fixed text written by us: never put data in them.
+ */
+export class ToolRefusal extends Error {
+  override readonly name = "ToolRefusal";
+  readonly code: string;
+  /** What the model should do next, e.g. "Offer other times from list_slots." */
+  readonly guidance: string;
+
+  constructor(code: string, guidance: string) {
+    super(code);
+    if (!REFUSAL_CODE_PATTERN.test(code)) throw new Error(`Invalid refusal code "${code}"`);
+    this.code = code;
+    this.guidance = guidance;
+  }
+}
 
 /** A tool ready for the registry: its JSON Schema for the model and a runner that validates first. */
 export interface Tool {
@@ -29,13 +56,16 @@ export interface ToolSpec<Schema extends z.ZodObject> {
   description: string;
   /** Strict object schema: the model's arguments are validated with it before `execute` runs. */
   parameters: Schema;
-  /** Returns plain data (sent to the model as JSON). Throwing = "tool_failed" (the error text is never sent). */
+  /**
+   * Returns plain data (sent to the model as JSON). Throw a `ToolRefusal` for an expected "no";
+   * anything else thrown = "tool_failed" (the error text is never sent).
+   */
   execute(args: z.output<Schema>, context: ToolContext): Promise<unknown>;
 }
 
 const TOOL_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 
-const failure = (kind: ToolFailure, body: Record<string, unknown>): ToolOutcome => ({ ok: false, failure: kind, content: JSON.stringify(body) });
+const failure = (kind: Exclude<ToolFailure, "refused">, body: Record<string, unknown>): ToolOutcome => ({ ok: false, failure: kind, content: JSON.stringify(body) });
 
 /**
  * Turns a Zod-typed tool into one the model can call. The model's arguments are untrusted input
@@ -61,6 +91,9 @@ export function defineTool<Schema extends z.ZodObject>(spec: ToolSpec<Schema>): 
       } catch (error) {
         // The turn was cancelled: not the tool's failure, the engine handles it.
         if (context.signal.aborted) throw error;
+        if (error instanceof ToolRefusal) {
+          return { ok: false, failure: "refused", code: error.code, content: JSON.stringify({ error: error.code, message: error.guidance }) };
+        }
         return failure("failed", { error: "tool_failed" });
       }
     },

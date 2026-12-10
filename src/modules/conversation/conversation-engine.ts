@@ -15,6 +15,8 @@ export interface ToolCallRecord {
   name: string;
   ok: boolean;
   failure: ToolFailure | null;
+  /** A refusal's code (e.g. "slot_unavailable"): fixed text, safe to log. */
+  code: string | null;
   durationMs: number;
 }
 
@@ -116,7 +118,7 @@ export class ConversationEngine {
         outcome,
         errorCode,
         rounds,
-        tools: toolCalls.map((call) => (call.ok ? call.name : `${call.name}:${call.failure ?? "failed"}`)),
+        tools: toolCalls.map((call) => (call.ok ? call.name : `${call.name}:${call.code ?? call.failure ?? "failed"}`)),
         // Not "...Tokens": the logger redacts every key that contains "token".
         usageInput: usage.inputTokens,
         usageOutput: usage.outputTokens,
@@ -169,7 +171,13 @@ export class ConversationEngine {
         for (const call of calls) {
           const toolStartedAt = this.now();
           const outcome = await this.tools.run(call, { callId: conversation.callId, signal: deadline.signal });
-          toolCalls.push({ name: call.name, ok: outcome.ok, failure: outcome.ok ? null : outcome.failure, durationMs: Math.round(this.now() - toolStartedAt) });
+          toolCalls.push({
+            name: call.name,
+            ok: outcome.ok,
+            failure: outcome.ok ? null : outcome.failure,
+            code: !outcome.ok && outcome.failure === "refused" ? outcome.code : null,
+            durationMs: Math.round(this.now() - toolStartedAt),
+          });
           conversation.addToolResult(call, outcome.content);
         }
         if (deadline.signal.aborted) throw deadline.signal.reason;

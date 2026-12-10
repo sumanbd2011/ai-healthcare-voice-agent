@@ -320,7 +320,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - scripted replies and tool calls;
   - conversation state;
   - a versioned receptionist system prompt.
-- [ ] **6.2 Tools wired into the Phase 2 services:**
+- [x] **6.2 Tools wired into the Phase 2 services:** (done: `docs/phase-06/step-6.2.md`; nine tools over `AppointmentService`/`DoctorService` as the call's principal `voice-agent:<callId>` (method `system`), `CallSession` holds the verified patient, identity = name + date of birth among the patients of the call's number (or a registered number the caller gives), true/false only, locked after 3; patient tools reach only the verified patient's records; `ToolRefusal` codes; per-call booking idempotency key; handoff recorded (the transfer itself: 6.3/6.6))
   - find a patient by phone;
   - verify identity (name + date of birth) before any PHI or booking;
   - list slots, book, reschedule, cancel;
