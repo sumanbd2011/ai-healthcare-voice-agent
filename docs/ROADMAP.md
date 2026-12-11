@@ -337,7 +337,7 @@ Every Phase 3 step must pass the UI gates. Screenshots go to `dashboard/docs/pha
   - golden conversation tests run against the simulated LLM and (optionally) Ollama;
   - the live evaluation → Phase 9.4.
   (done: `docs/phase-06/step-6.5.md`; Chat Completions SSE adapter (tool calls assembled by index, `store: false`, usage chunk, coded errors incl. `QUOTA`, abort on early stop), `OPENAI_*` config (key header-only, model required), readiness via `GET /models/<model>`; fixtures recorded from Ollama's OpenAI-compatible endpoint + hand-built documented shapes; 8 golden conversations judged on outcomes + `npm run llm:eval`; local model 5/8 → 6/8 after a `find_doctors` full-name fix + prompt `receptionist-v2`; remaining 2 = invented appointment / wrong slot (model capability → 9.4 choice); adapter live against Ollama `/v1` 3/3; tool-result size measured: ≈ 46 tokens / 1.5 s per slot on CPU)
-- [ ] **6.6 UI:** a conversation log with tool calls and handoff alerts. Then the Phase 6 close.
+- [x] **6.6 UI:** a conversation log with tool calls and handoff alerts. Then the Phase 6 close. (done: `docs/phase-06/step-6.6.md`; the agent on calls in TEXT mode (`AGENT_ON_CALLS`, dev only until Phase 7), agent transcript lines with an `AgentTurn` record, handoff stored on the call + `calls.live`, dashboard tool chips / guardrail badges / handoff banner, badge and toast, start-up warm-up)
 
 ## Phase 7: Text-to-Speech + full real-time pipeline
 
