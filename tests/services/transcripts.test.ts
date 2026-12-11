@@ -342,17 +342,41 @@ describe("TranscriptService.recordAgentReply: the agent's words in the transcrip
     assert.deepEqual(published[0]?.event === "transcript.segment" ? published[0].segment.agentTurn : undefined, turn);
   });
 
-  it("a caller run held for a card number is stored first (speaking order), and the agent's words are redacted too", async () => {
+  it("a card number read in groups stays redacted when the agent answers between the groups (the reply waits behind the run)", async () => {
     const { callId, repository, service } = await setUp();
     service.handleSttEvent(callId, final(1, "My card is 4111 1111"));
-    service.recordAgentReply(callId, { text: "I can't take 4111 1111 1111 1111 on the phone.", atMs: 2000, turn });
+    service.recordAgentReply(callId, { text: "Please go on.", atMs: 2000, turn });
+    service.handleSttEvent(callId, final(2, "1111 1111."));
+    service.handleSttEvent(callId, final(3, "That is all."));
     await service.settle(callId);
     assert.deepEqual(
       (await repository.findAfter(callId, 0, 10)).map((s) => [s.sequence, s.speaker, s.text, s.redactions]),
       [
-        [1, "caller", "My card is 4111 1111", 0],
-        [2, "agent", "I can't take [card number] on the phone.", 1],
+        [1, "caller", "My card is [card number]", 1],
+        [2, "caller", "[card number].", 1],
+        [3, "agent", "Please go on.", 0],
+        [4, "caller", "That is all.", 0],
       ],
     );
+  });
+
+  it("a held run is released with its waiting replies by the hold timer or the call's end; the agent's own words are redacted too", async () => {
+    await withFakeTime(async (clock) => {
+      const { callId, repository, service } = await setUp();
+      service.handleSttEvent(callId, final(1, "My number is 4111"));
+      service.recordAgentReply(callId, { text: "I can't take 4111 1111 1111 1111 on the phone.", atMs: 2000, turn });
+      await clock.advance(CARD_HOLD_MS);
+      assert.deepEqual(
+        (await repository.findAfter(callId, 0, 10)).map((s) => [s.speaker, s.text, s.redactions]),
+        [
+          ["caller", "My number is 4111", 0],
+          ["agent", "I can't take [card number] on the phone.", 1],
+        ],
+      );
+      service.handleSttEvent(callId, final(2, "Room 12"));
+      service.recordAgentReply(callId, { text: "Thank you.", atMs: 4000, turn });
+      await clock.run(service.settle(callId));
+      assert.deepEqual((await repository.findAfter(callId, 2, 10)).map((s) => s.text), ["Room 12", "Thank you."]);
+    });
   });
 });

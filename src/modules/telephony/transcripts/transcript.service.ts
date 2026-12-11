@@ -59,6 +59,9 @@ export interface TranscriptServiceOptions {
   now?: () => Date;
 }
 
+/** An agent segment ready to write (the call id is added by the write chain). */
+type AgentSegment = Omit<NewTranscriptSegment, "callId">;
+
 /**
  * Call transcripts (step 5.4):
  *  - `handleSttEvent` is the speech-to-text listener: FINAL results are redacted, stored with the
@@ -77,8 +80,11 @@ export class TranscriptService {
   private readonly now: () => Date;
   /** The last pending write per call (so finals are stored in order). */
   private readonly writes = new Map<string, Promise<void>>();
-  /** Finals ending in digits, held back per call until the next final shows whether a card number goes on. */
-  private readonly held = new Map<string, { finals: HeldFinal[]; timer: ReturnType<typeof setTimeout> }>();
+  /**
+   * Finals ending in digits, held back per call until the next final shows whether a card number
+   * goes on; with them, the agent replies said meanwhile (stored after the run, never between its parts).
+   */
+  private readonly held = new Map<string, { finals: HeldFinal[]; agentReplies: AgentSegment[]; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(options: TranscriptServiceOptions) {
     this.repository = options.repository;
@@ -161,15 +167,17 @@ export class TranscriptService {
       run !== undefined && run.finals.length < MAX_HELD_FINALS && run.finals[0]?.speaker === speaker && startsWithDigits(final.text);
     if (run !== undefined && !continues) this.release(callId);
     const finals = continues ? [...run.finals, final] : [final];
+    const agentReplies = continues ? run.agentReplies : [];
     if (run !== undefined) clearTimeout(run.timer);
     if (endsWithDigits(final.text)) {
       const timer = setTimeout(() => this.release(callId), CARD_HOLD_MS);
       timer.unref?.();
-      this.held.set(callId, { finals, timer });
+      this.held.set(callId, { finals, agentReplies, timer });
       return;
     }
     this.held.delete(callId);
     this.store(callId, finals);
+    for (const reply of agentReplies) this.enqueueWrite(callId, reply);
   }
 
   /** Stores a held run now (its time is up, a non-continuing final came, or the call is settling). */
@@ -179,20 +187,22 @@ export class TranscriptService {
     clearTimeout(run.timer);
     this.held.delete(callId);
     this.store(callId, run.finals);
+    for (const reply of run.agentReplies) this.enqueueWrite(callId, reply);
   }
 
   /**
    * The voice agent's reply (step 6.6): redacted like the caller's words (the agent may repeat
    * digits), stored as an AGENT segment with how it came about, in the same per-call write chain.
-   * A caller run held for card numbers is stored first, so the order stays caller → agent.
-   * `atMs` = the audio position the reply answers (the caller's last words; 0 for the greeting). Never throws.
+   * While a caller run is held for a card number, the reply waits behind it: the agent answers
+   * every final, so storing the run at once would split a card number read in groups around the
+   * reply and store it unredacted. (The reply then follows the whole run, a small reordering.)
+   * `atMs` = where in the call the reply belongs. Never throws.
    */
   recordAgentReply(callId: string, reply: { text: string; atMs: number; turn: AgentTurnRecord }): void {
     if (reply.text.trim() === "") return;
-    this.release(callId);
     const redacted = redactTranscript(reply.text.slice(0, 2 * TRANSCRIPT_TEXT_MAX), this.redaction, { interim: false });
     const atMs = Math.max(0, Math.round(reply.atMs));
-    this.enqueueWrite(callId, {
+    const segment: AgentSegment = {
       speaker: "agent",
       text: cutText(redacted.text, TRANSCRIPT_TEXT_MAX),
       startMs: atMs,
@@ -201,7 +211,10 @@ export class TranscriptService {
       redactions: redacted.redactions,
       agentTurn: reply.turn,
       createdAt: this.now().toISOString(),
-    });
+    };
+    const run = this.held.get(callId);
+    if (run !== undefined) run.agentReplies.push(segment);
+    else this.enqueueWrite(callId, segment);
   }
 
   /** Redacts card numbers across the run, then queues one write per final (in order). */

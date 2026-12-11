@@ -73,6 +73,10 @@ const server = app.listen(port, host, (error?: Error) => {
   if (config.auth.mode === "mock") {
     logger.warn("MOCK AUTHENTICATION ENABLED: identity comes from X-Dev-User-* headers. Development only.");
   }
+  const { llm, limits } = config.agent;
+  if (llm.provider === "openai" && limits.maxCostUsd > 0 && llm.inputUsdPerMillion === 0 && llm.outputUsdPerMillion === 0) {
+    logger.warn("AGENT_MAX_CALL_COST_USD cannot stop a call: LLM_INPUT_USD_PER_MILLION and LLM_OUTPUT_USD_PER_MILLION are 0. Set the model's prices.");
+  }
 });
 
 // Deletes expired tickets, idempotency keys and old transcript segments in small batches, and ends
@@ -126,8 +130,10 @@ function shutdown(signal: string, exitCode = 0): void {
           process.exit(1);
         }
         logger.info("HTTP server closed.");
-        // Transcript segments of the calls that just ended are written before the pool closes.
+        // The voice agents' last replies and handoffs, then the transcript segments of the calls
+        // that just ended, are written before the pool closes.
         void maintenanceStopped
+          .then(() => websockets.callAgents?.finishAll())
           .then(() => deps.transcriptService.settle())
           .then(closeDatabase)
           .finally(() => process.exit(exitCode));

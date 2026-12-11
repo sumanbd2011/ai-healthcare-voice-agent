@@ -72,7 +72,7 @@ function gatedProvider(script: SimulatedLlmScript = receptionistRules) {
   };
 }
 
-async function setUp(script?: SimulatedLlmScript, now: () => Date = () => GOLDEN_NOW) {
+async function setUp(script?: SimulatedLlmScript, now: () => Date = () => GOLDEN_NOW, handoffWrite?: Promise<void>) {
   const config = loadConfig({ NODE_ENV: "test" });
   const world = await createGoldenWorld();
   const calls = new InMemoryCallRepository(new InMemoryPatientRepository());
@@ -97,7 +97,13 @@ async function setUp(script?: SimulatedLlmScript, now: () => Date = () => GOLDEN
     config,
     provider: model.provider,
     tools: world.tools,
-    calls,
+    calls: {
+      findById: (id) => calls.findById(id),
+      recordHandoff: async (id, handoff) => {
+        await handoffWrite;
+        return calls.recordHandoff(id, handoff);
+      },
+    },
     transcripts,
     onCallChanged: (changedCall) => changed.push(changedCall),
     now,
@@ -253,6 +259,57 @@ describe("CallAgents: the receptionist on live calls, text mode (step 6.6)", () 
     await settle();
     assert.deepEqual((await segments()).map((s) => s.speaker), ["agent", "caller", "caller", "caller"], "stored, but not answered after the end");
     assert.equal(model.requests.length, 2);
+  });
+
+  it("an emergency said while a slow turn runs stops that turn: the emergency reply comes at once", async () => {
+    const { callId, agents, model, callerSays, settle, segments } = await setUp();
+    agents.start(callId);
+    await settle();
+    model.hold();
+    callerSays(final(1, "I would like to book an appointment."));
+    await new Promise((resolve) => setImmediate(resolve));
+    callerSays(final(2, "Wait, my father has chest pain and is very pale."));
+    await settle(); // the gate is still closed: only the abort can end the slow turn
+    model.release();
+    assert.equal(model.requests.length, 2, "the emergency was not sent to the model");
+    const lines = await segments();
+    assert.deepEqual(lines.map((s) => s.speaker), ["agent", "caller", "caller", "agent"], "the aborted turn said nothing");
+    assert.equal(lines.at(-1)?.text, EMERGENCY_REPLY);
+  });
+
+  it("the model hears card and ID numbers redacted (joined across finals answered together); the date of birth stays", async () => {
+    const { callId, agents, model, callerSays, settle } = await setUp();
+    agents.start(callId);
+    await settle();
+    callerSays(final(1, "My card is 4111 1111 1111 1111 and my ID is 123-45-6789."));
+    await settle();
+    assert.equal(model.lastCallerWords(1), "My card is [card number] and my ID is [ID number].");
+    model.hold();
+    callerSays(final(2, "I was born on 5 March 1985."));
+    await new Promise((resolve) => setImmediate(resolve));
+    callerSays(final(3, "Card 4111 1111"));
+    callerSays(final(4, "1111 1111."));
+    model.release();
+    await settle();
+    assert.equal(model.lastCallerWords(2), "I was born on 5 March 1985.");
+    assert.equal(model.lastCallerWords(3), "Card [card number] [card number].");
+  });
+
+  it("finish waits for the handoff write (shutdown must not close the pool under it)", async () => {
+    let allowWrite = () => {};
+    const write = new Promise<void>((resolve) => (allowWrite = resolve));
+    const { callId, calls, agents, callerSays, settle } = await setUp(undefined, undefined, write);
+    agents.start(callId);
+    await settle();
+    callerSays(final(1, "My father has chest pain and is very pale."));
+    await agents.whenIdle(callId);
+    let finished = false;
+    const finishing = agents.finish(callId).then(() => (finished = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(finished, false);
+    allowWrite();
+    await finishing;
+    assert.equal((await calls.findById(callId))?.handoff?.reason, "emergency");
   });
 
   it("warmUp loads the shared prompt prefix once (system message + tools, 1 token, nothing stored); a failure is logged by code, never thrown", async () => {

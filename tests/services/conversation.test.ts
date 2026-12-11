@@ -19,7 +19,7 @@ import {
   renderReceptionistPrompt,
   type RenderedPrompt,
 } from "../../src/modules/conversation/prompts/receptionist.prompt.js";
-import { defineTool, ToolRegistry } from "../../src/modules/conversation/tools/tool-registry.js";
+import { defineTool, ToolRefusal, ToolRegistry } from "../../src/modules/conversation/tools/tool-registry.js";
 import { TimeoutError } from "../../src/utils/async.js";
 
 const PROMPT: RenderedPrompt = { version: "test-v1", text: "You are a test receptionist." };
@@ -432,6 +432,58 @@ describe("ConversationEngine: one turn", () => {
       assert.deepEqual([result.outcome, result.errorCode, pieces], ["aborted", "aborted", ["Let me ", "tell you "]]);
       assert.deepEqual(conversation.messages.at(-1), { role: "assistant", content: "Let me tell you", toolCalls: [] });
     });
+  });
+
+  it("the time limit fires during a tool round: the next tool is not run, every call still gets a result (OpenAI refuses a history without one)", async () => {
+    await withFakeTime(async (clock) => {
+      const ran: string[] = [];
+      const tools = new ToolRegistry([
+        defineTool({
+          name: "list_slots",
+          description: "x",
+          parameters: z.strictObject({}),
+          execute: async (_args, context) => {
+            ran.push("slots");
+            await new Promise((_resolve, reject) => context.signal.addEventListener("abort", () => reject(context.signal.reason as Error), { once: true }));
+          },
+        }),
+        defineTool({ name: "book_appointment", description: "x", parameters: z.strictObject({}), execute: async () => Promise.resolve(ran.push("book")) }),
+      ]);
+      const { engine, conversation } = engineWith(
+        { script: [{ text: "", toolCalls: [{ name: "list_slots", arguments: {} }, { name: "book_appointment", arguments: {} }] }] },
+        tools,
+        { turnTimeoutMs: 1000 },
+      );
+      const result = await clock.run(engine.respond(conversation, "Book me in", listener().options));
+      assert.deepEqual([result.outcome, result.errorCode, ran], ["failed", "timeout", ["slots"]]);
+      const results = conversation.messages.filter((message) => message.role === "tool").map((message) => JSON.parse(message.content) as { error: string });
+      assert.deepEqual(results.map((entry) => entry.error), ["cancelled", "not_run"]);
+    });
+  });
+
+  it("a refusal stays a refusal when the turn is cancelled meanwhile; an unknown tool name is recorded as \"unknown\" (free text never logged)", async () => {
+    const controller = new AbortController();
+    const tools = new ToolRegistry([
+      defineTool({
+        name: "cancel_appointment",
+        description: "x",
+        parameters: z.strictObject({}),
+        execute: async () => {
+          controller.abort();
+          return Promise.reject(new ToolRefusal("appointment_not_found", "No such appointment."));
+        },
+      }),
+    ]);
+    const outcome = await tools.run({ id: "c1", name: "cancel_appointment", arguments: {} }, { callId: CALL_ID, signal: controller.signal });
+    assert.deepEqual(outcome, { ok: false, failure: "refused", code: "appointment_not_found", content: JSON.stringify({ error: "appointment_not_found", message: "No such appointment." }) });
+
+    const { engine, conversation } = engineWith({ script: [{ text: "", toolCalls: [{ name: "Jane Example's secret tool", arguments: {} }] }, { text: "Sorry about that." }] }, new ToolRegistry([]));
+    let result: Awaited<ReturnType<ConversationEngine["respond"]>> | undefined;
+    const output = await captureOutput(async () => {
+      result = await engine.respond(conversation, "Hi", listener().options);
+    });
+    assert.deepEqual(result?.toolCalls.map((call) => [call.name, call.failure]), [["unknown", "unknown-tool"]]);
+    assert.ok(!output.includes("Jane Example"), "the model's made-up tool name is not logged");
   });
 
   it("the agent can speak first (the greeting): no user message is added", async () => {

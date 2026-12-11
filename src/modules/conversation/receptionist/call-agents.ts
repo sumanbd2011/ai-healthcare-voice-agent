@@ -3,9 +3,11 @@ import { logger } from "../../../utils/logger.js";
 import type { SttEvent } from "../../speech/stt/stt.types.js";
 import type { CallEntity, CallRepository } from "../../telephony/call.repository.js";
 import { AGENT_TURN_MAX_TOOLS, type AgentTurnRecord } from "../../telephony/transcripts/agent-turn.js";
+import { redactCardsAcross, redactTranscript } from "../../telephony/transcripts/transcript-redaction.js";
 import type { TranscriptService } from "../../telephony/transcripts/transcript.service.js";
 import { LlmError, type LlmProvider } from "../llm/llm.types.js";
 import type { AgentTurn, CallAgent } from "./call-agent.js";
+import { soundsLikeEmergency } from "./guardrails.js";
 import type { HandoffReason } from "./call-session.js";
 import { createCallAgent } from "./receptionist.factory.js";
 import type { ReceptionistToolDeps } from "./receptionist-tools.js";
@@ -30,6 +32,10 @@ interface LiveAgent {
   pending: { text: string; atMs: number }[];
   /** Aborted when the call ends: a turn in progress stops, nothing more is answered. */
   stop: AbortController;
+  /** The turn in progress (aborted by an emergency the caller says meanwhile), or null. */
+  turn: AbortController | null;
+  /** Handoff writes still running (awaited by `finish`, so shutdown does not close the pool under them). */
+  handoffWrites: Set<Promise<void>>;
   /** The handoff that happened during the current turn (recorded with its reply). */
   turnHandoff: HandoffReason | null;
   /** When the agent started on this call (≈ the start of the call's audio), ms since epoch. */
@@ -69,6 +75,8 @@ export class CallAgents {
       chain: Promise.resolve(),
       pending: [],
       stop: new AbortController(),
+      turn: null,
+      handoffWrites: new Set(),
       turnHandoff: null,
       startedAt: this.now().getTime(),
     };
@@ -80,12 +88,16 @@ export class CallAgents {
     state.chain = state.ready.then(() => undefined);
   }
 
-  /** The speech-to-text listener: the caller's FINAL words are answered (in order). Never throws. */
+  /**
+   * The speech-to-text listener: the caller's FINAL words are answered (in order). An emergency said
+   * while a slow turn runs stops that turn, so the fixed emergency reply comes at once. Never throws.
+   */
   hear(callId: string, event: SttEvent): void {
     const state = this.live.get(callId);
     if (state === undefined || state.stop.signal.aborted) return;
     if (event.type !== "transcript" || !event.isFinal || event.text.trim() === "") return;
     state.pending.push({ text: event.text.trim(), atMs: event.endMs });
+    if (soundsLikeEmergency(event.text)) state.turn?.abort();
     state.chain = state.chain.then(() => this.answerPending(callId, state));
   }
 
@@ -130,6 +142,7 @@ export class CallAgents {
     state.stop.abort();
     state.pending.length = 0;
     await state.chain;
+    await Promise.all(state.handoffWrites);
     (await state.ready)?.logSummary();
     this.live.delete(callId);
   }
@@ -149,7 +162,9 @@ export class CallAgents {
       call: { id: call.id, fromNumber: call.fromNumber },
       onHandoff: (handoff) => {
         state.turnHandoff = handoff.reason;
-        this.recordHandoff(call.id, handoff.reason, handoff.at);
+        const write = this.recordHandoff(call.id, handoff.reason, handoff.at);
+        state.handoffWrites.add(write);
+        void write.finally(() => state.handoffWrites.delete(write));
       },
       now: this.now,
     });
@@ -162,7 +177,7 @@ export class CallAgents {
     const agent = await state.ready;
     if (agent === null) return;
     const finals = state.pending.splice(0);
-    await this.reply(callId, state, agent, finals.map((final) => final.text).join(" "), finals.at(-1)?.atMs ?? 0);
+    await this.reply(callId, state, agent, forModel(finals.map((final) => final.text)), finals.at(-1)?.atMs ?? 0);
   }
 
   /**
@@ -172,19 +187,24 @@ export class CallAgents {
    */
   private async reply(callId: string, state: LiveAgent, agent: CallAgent, said: string | null, answeredMs: number): Promise<void> {
     state.turnHandoff = null;
+    const turnControl = new AbortController();
+    state.turn = turnControl;
     try {
-      const options = { signal: state.stop.signal };
+      const options = { signal: AbortSignal.any([state.stop.signal, turnControl.signal]) };
       const turn = said === null ? await agent.greet(options) : await agent.respond(said, options);
       const atMs = Math.max(answeredMs, this.now().getTime() - state.startedAt);
       this.options.transcripts.recordAgentReply(callId, { text: turn.text, atMs, turn: toAgentTurnRecord(turn, said === null, state.turnHandoff) });
     } catch (error) {
       logger.error("Voice agent turn failed", { callId, error: error instanceof Error ? error.name : "unknown" });
+    } finally {
+      state.turn = null;
     }
   }
 
-  private recordHandoff(callId: string, reason: HandoffReason, at: Date): void {
+  /** Never rejects (failures are logged). */
+  private recordHandoff(callId: string, reason: HandoffReason, at: Date): Promise<void> {
     logger.warn("Call handed to staff", { callId, reason });
-    void this.options.calls
+    return this.options.calls
       .recordHandoff(callId, { reason, at: at.toISOString() })
       .then((call) => {
         if (call !== undefined) this.options.onCallChanged(call);
@@ -193,6 +213,19 @@ export class CallAgents {
         logger.error("Call handoff not recorded", { callId, error: error instanceof Error ? error.name : "unknown" });
       });
   }
+}
+
+/**
+ * What the model hears of the caller's finals: card and ID numbers redacted like the stored
+ * transcript ("standard": the date of birth and phone digits stay, identity checks need them), card
+ * groups joined across these finals. A model provider never receives a card number it does not need
+ * (the agent cannot take payments). Known gap: groups split over SEPARATE turns reach it piecewise.
+ */
+export function forModel(finals: readonly string[]): string {
+  const redacted = finals.map((text) => redactTranscript(text, "standard").text);
+  return redactCardsAcross(redacted)
+    .map((final) => final.text)
+    .join(" ");
 }
 
 /** What is kept about a reply: names, codes and timings, never words, arguments or results. */

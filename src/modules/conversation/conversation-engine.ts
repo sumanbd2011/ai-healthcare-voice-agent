@@ -7,6 +7,10 @@ import { ToolRegistry, type ToolFailure } from "./tools/tool-registry.js";
 /** Said when a turn cannot be completed (provider down, too slow, a tool loop): never silence. */
 export const FALLBACK_REPLY = "Sorry, I'm having trouble right now. Please stay on the line and a member of staff will help you.";
 
+/** Results recorded for tool calls of a cancelled turn: never run, or stopped while running (it may not have finished). */
+const TOOL_NOT_RUN = JSON.stringify({ error: "not_run", message: "Cancelled before it ran." });
+const TOOL_CANCELLED = JSON.stringify({ error: "cancelled", message: "Cancelled while it ran; it may not have finished." });
+
 export const TURN_OUTCOMES = ["answered", "length", "tool-limit", "failed", "aborted", "blocked"] as const;
 export type TurnOutcome = (typeof TURN_OUTCOMES)[number];
 
@@ -261,11 +265,25 @@ export class ConversationEngine {
 
         conversation.addAssistant(roundText.trim(), calls);
         roundText = "";
-        for (const call of calls) {
+        for (const [index, call] of calls.entries()) {
+          // Cancelled (time limit, hang-up, barge-in): run nothing more, but give every call of this
+          // round a result: an assistant tool call without one makes OpenAI refuse the whole history.
+          if (deadline.signal.aborted) {
+            for (const skipped of calls.slice(index)) conversation.addToolResult(skipped, TOOL_NOT_RUN);
+            throw deadline.signal.reason;
+          }
           const toolStartedAt = this.now();
-          const outcome = await this.tools.run(call, { callId: conversation.callId, signal: deadline.signal });
+          let outcome;
+          try {
+            outcome = await this.tools.run(call, { callId: conversation.callId, signal: deadline.signal });
+          } catch (error) {
+            conversation.addToolResult(call, TOOL_CANCELLED);
+            for (const skipped of calls.slice(index + 1)) conversation.addToolResult(skipped, TOOL_NOT_RUN);
+            throw error;
+          }
           toolCalls.push({
-            name: call.name,
+            // The model may name a tool that does not exist: never log or store its free text.
+            name: this.tools.has(call.name) ? call.name : "unknown",
             ok: outcome.ok,
             failure: outcome.ok ? null : outcome.failure,
             code: !outcome.ok && outcome.failure === "refused" ? outcome.code : null,

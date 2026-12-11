@@ -89,11 +89,12 @@ export function defineTool<Schema extends z.ZodObject>(spec: ToolSpec<Schema>): 
       try {
         return { ok: true, content: JSON.stringify((await spec.execute(parsed.data, context)) ?? null) };
       } catch (error) {
-        // The turn was cancelled: not the tool's failure, the engine handles it.
-        if (context.signal.aborted) throw error;
+        // A refusal is an answer, even if the turn was cancelled meanwhile.
         if (error instanceof ToolRefusal) {
           return { ok: false, failure: "refused", code: error.code, content: JSON.stringify({ error: error.code, message: error.guidance }) };
         }
+        // The turn was cancelled: not the tool's failure, the engine handles it.
+        if (context.signal.aborted) throw error;
         return failure("failed", { error: "tool_failed" });
       }
     },
@@ -116,6 +117,10 @@ export class ToolRegistry {
   /** What the model is told it may call (in registration order: stable, so provider prompt caches keep working). */
   get definitions(): LlmToolDefinition[] {
     return [...this.tools.values()].map((tool) => tool.definition);
+  }
+
+  has(name: string): boolean {
+    return this.tools.has(name);
   }
 
   run(call: LlmToolCall, context: ToolContext): Promise<ToolOutcome> {

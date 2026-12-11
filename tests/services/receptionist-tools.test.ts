@@ -259,6 +259,30 @@ describe("Receptionist tools", () => {
     assert.equal(after.some((item) => item.startsAt === slot.startsAt), false);
   });
 
+  it("book_appointment: the same time booked again after cancelling or moving it in this call is a NEW booking, not a replay", async () => {
+    const { open, doctor } = await setup();
+    const { run } = open();
+    await run("verify_identity", { fullName: "Ana Rivera", dateOfBirth: "1985-03-05" });
+    const startsAt = "2030-01-08T03:00:00.000Z";
+    const first = (await run("book_appointment", { doctorId: doctor.id, startsAt })).body;
+    assert.equal((await run("cancel_appointment", { appointmentId: first.appointmentId })).body.cancelled, true);
+
+    const second = (await run("book_appointment", { doctorId: doctor.id, startsAt })).body;
+    assert.deepEqual([second.booked, second.alreadyBookedInThisCall], [true, false]);
+    assert.notEqual(second.appointmentId, first.appointmentId);
+    // A repeat now replays the second booking (still there).
+    const repeat = (await run("book_appointment", { doctorId: doctor.id, startsAt })).body;
+    assert.deepEqual([repeat.appointmentId, repeat.alreadyBookedInThisCall], [second.appointmentId, true]);
+
+    // Moved away, then the old time again: booked anew.
+    await run("reschedule_appointment", { appointmentId: second.appointmentId, startsAt: "2030-01-08T04:00:00.000Z" });
+    const third = (await run("book_appointment", { doctorId: doctor.id, startsAt })).body;
+    assert.deepEqual([third.booked, third.alreadyBookedInThisCall], [true, false]);
+    assert.notEqual(third.appointmentId, second.appointmentId);
+    const mine = (await run("list_my_appointments")).body.appointments as { appointmentId: string }[];
+    assert.deepEqual(new Set(mine.map((item) => item.appointmentId)), new Set([second.appointmentId, third.appointmentId]));
+  });
+
   it("book_appointment: a slot taken meanwhile, an off-grid time and a past time are refusals the model can act on", async () => {
     const { open, doctor } = await setup();
     const first = open();

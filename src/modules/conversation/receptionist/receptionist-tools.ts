@@ -78,6 +78,9 @@ function asRefusal(error: unknown, notFound: ToolRefusal): unknown {
   }
 }
 
+/** Bookings of the same doctor, patient and time in one call (each after cancelling or moving the one before). */
+const MAX_BOOKING_ATTEMPTS = 5;
+
 const DOCTOR_NOT_FOUND = new ToolRefusal("doctor_not_found", "Use a doctorId returned by find_doctors.");
 const APPOINTMENT_NOT_FOUND = new ToolRefusal("appointment_not_found", "Use an appointmentId returned by list_my_appointments.");
 
@@ -262,12 +265,18 @@ export function createReceptionistTools(deps: ReceptionistToolDeps, session: Cal
         const patientId = session.verifiedPatientId;
         if (patientId === null) throw NOT_VERIFIED();
         // One key per (call, doctor, patient, time): a repeated request in this call is a retry, not a second booking.
-        const key = `agent-${createHash("sha256").update(`${doctorId.toLowerCase()}|${patientId}|${startsAt}`).digest("hex").slice(0, 40)}`;
+        // A replay of a booking that was cancelled or moved since is not "already booked": the next key books again.
         let result;
-        try {
-          result = await deps.appointments.book({ doctorId, patientId, startsAt, reason: reason ?? null }, key, actor);
-        } catch (error) {
-          throw asRefusal(error, DOCTOR_NOT_FOUND);
+        for (let attempt = 0; ; attempt += 1) {
+          const key = `agent-${createHash("sha256").update(`${doctorId.toLowerCase()}|${patientId}|${startsAt}|${attempt}`).digest("hex").slice(0, 40)}`;
+          try {
+            result = await deps.appointments.book({ doctorId, patientId, startsAt, reason: reason ?? null }, key, actor);
+          } catch (error) {
+            throw asRefusal(error, DOCTOR_NOT_FOUND);
+          }
+          const stillThere = result.appointment.status === "booked" && Date.parse(result.appointment.startsAt) === Date.parse(startsAt);
+          if (!result.replayed || stillThere) break;
+          if (attempt + 1 >= MAX_BOOKING_ATTEMPTS) throw new ToolRefusal("too_many_bookings", "This time was booked and changed too often in this call. Transfer the caller to staff.");
         }
         return {
           booked: true,
